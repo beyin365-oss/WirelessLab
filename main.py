@@ -5,6 +5,7 @@ from core.diagnostics import display_diagnostics
 from core.report_storage import save_report
 from core.report_history import view_saved_reports, open_latest_report
 from core.report_export import export_reports
+from core.report_import import import_reports
 
 
 def show_menu():
@@ -20,7 +21,8 @@ def show_menu():
         print("6. View Saved Reports")
         print("7. Open Latest Report")
         print("8. Export Diagnostic Reports")
-        print("9. Exit")
+        print("9. Import Diagnostic Reports")
+        print("10. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -54,6 +56,9 @@ def show_menu():
             export_reports()
 
         elif choice == "9":
+            import_reports()
+
+        elif choice == "10":
             print("\nWirelessLab closed.")
             break
 
