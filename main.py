@@ -1,0 +1,65 @@
+from core.hardware_detection import detect_hardware
+from core.compatibility import check_compatibility
+from core.readiness_report import generate_readiness_report
+from core.diagnostics import display_diagnostics
+from core.report_storage import save_report
+from core.report_history import view_saved_reports, open_latest_report
+from core.report_export import export_reports
+
+
+def show_menu():
+    while True:
+        print("\n========== WIRELESSLAB ==========")
+        print("       WIRELESS SECURITY TOOL")
+        print("================================")
+        print("1. Hardware Detection")
+        print("2. Compatibility Check")
+        print("3. Readiness Report")
+        print("4. Refresh All Checks")
+        print("5. Central Diagnostics")
+        print("6. View Saved Reports")
+        print("7. Open Latest Report")
+        print("8. Export Diagnostic Reports")
+        print("9. Exit")
+        print("================================")
+
+        choice = input("Select an option: ").strip()
+
+        if choice == "1":
+            detect_hardware()
+
+        elif choice == "2":
+            check_compatibility()
+
+        elif choice == "3":
+            generate_readiness_report()
+
+        elif choice == "4":
+            detect_hardware()
+            check_compatibility()
+            generate_readiness_report()
+
+        elif choice == "5":
+            report = display_diagnostics()
+            saved_path = save_report(report)
+            print(f"\nReport saved: {saved_path}")
+
+        elif choice == "6":
+            view_saved_reports()
+
+        elif choice == "7":
+            open_latest_report()
+
+        elif choice == "8":
+            export_reports()
+
+        elif choice == "9":
+            print("\nWirelessLab closed.")
+            break
+
+        else:
+            print("\nInvalid option. Please try again.")
+
+
+if __name__ == "__main__":
+    show_menu()

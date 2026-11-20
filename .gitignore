@@ -1,0 +1,15 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local reports
+reports/*.json
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+
+# Editor and system files
+.DS_Store
