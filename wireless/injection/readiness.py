@@ -1,5 +1,7 @@
 from auditing.session_manager import load_audit_session
-from wireless.capability_assessment import collect_capability_assessment
+from wireless.injection.capability_verification import (
+    collect_injection_capability_verification
+)
 
 
 def assess_injection_readiness(session_id):
@@ -14,9 +16,7 @@ def assess_injection_readiness(session_id):
     session = session_result["session"]
 
     if session.get("authorization_confirmed") is not True:
-        return {
-            "status": "AUTHORIZATION_REQUIRED"
-        }
+        return {"status": "AUTHORIZATION_REQUIRED"}
 
     if not session.get("target", "").strip():
         return {"status": "INVALID_TARGET"}
@@ -24,9 +24,9 @@ def assess_injection_readiness(session_id):
     if not session.get("scope", "").strip():
         return {"status": "INVALID_SCOPE"}
 
-    capabilities = collect_capability_assessment()
+    capabilities = collect_injection_capability_verification()
 
-    interfaces = capabilities.get("interfaces", {})
+    interfaces = capabilities.get("adapter_discovery", {})
     drivers = capabilities.get("driver_information", {})
     monitor = capabilities.get("monitor_mode", {})
     injection = capabilities.get("packet_injection", {})
@@ -37,10 +37,13 @@ def assess_injection_readiness(session_id):
         "target": session["target"],
         "scope": session["scope"],
         "authorization_confirmed": True,
-        "hardware_status": interfaces.get("wireless_interfaces", {}).get("status", "UNKNOWN"),
+        "hardware_status": interfaces.get("status", "UNKNOWN"),
         "driver_status": drivers.get("status", "UNKNOWN"),
         "monitor_mode": monitor.get("status", "UNKNOWN"),
         "packet_injection": injection.get("status", "UNKNOWN"),
-        "injection_ready": False,
-        "reason": "Actual adapter and driver injection support must be independently verified."
+        "injection_ready": capabilities.get("injection_ready", False),
+        "capability_report": capabilities,
+        "reason": (
+            "All required capabilities must be verified before testing."
+        )
     }
