@@ -11,6 +11,7 @@ from wireless.usb_identification import identify_detected_devices
 from wireless.usb_descriptor_bridge import display_usb_descriptor_results
 from wireless.capability_assessment import collect_capability_assessment, display_capability_assessment
 from wireless.driver_detection import display_driver_information
+from wireless.chipset_identification import identify_chipset, display_chipset_identification
 
 
 def show_menu():
@@ -32,7 +33,8 @@ def show_menu():
         print("12. USB Descriptor Inspection")
         print("13. Wireless Capability Assessment")
         print("14. Wireless Driver Detection")
-        print("15. Exit")
+        print("15. Chipset Identification")
+        print("16. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -86,6 +88,17 @@ def show_menu():
             display_driver_information()
 
         elif choice == "15":
+            usb_report = detect_usb_devices()
+            devices = usb_report.get("devices", []) if isinstance(usb_report, dict) else []
+            if devices:
+                for device in devices:
+                    display_chipset_identification(identify_chipset(device))
+            else:
+                print("\nNo USB devices available for chipset identification.")
+                print("Chipset: UNKNOWN")
+                print("Driver Support: NOT_VERIFIED")
+
+        elif choice == "16":
             print("\nWirelessLab closed.")
             break
 
