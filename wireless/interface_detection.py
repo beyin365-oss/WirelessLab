@@ -94,9 +94,38 @@ def detect_ip_interfaces():
         }
 
 
+
+def detect_android_wifi_evidence():
+    if platform.system() != "Android":
+        return {"status": "NOT_APPLICABLE", "properties": {}}
+
+    property_names = {
+        "driver_version": "vendor.wlan.driver.version",
+        "firmware_version": "vendor.wlan.firmware.version",
+        "configured_ap_interface": "ro.vendor.wifi.sap.interface",
+        "configured_concurrent_ap_interface": "ro.vendor.wifi.sap.concurrent.iface"
+    }
+    evidence = {}
+
+    for name, property_name in property_names.items():
+        try:
+            result = subprocess.run(
+                ["getprop", property_name],
+                capture_output=True, text=True, timeout=3
+            )
+            evidence[name] = result.stdout.strip() if result.returncode == 0 else "UNAVAILABLE"
+        except (OSError, subprocess.TimeoutExpired):
+            evidence[name] = "UNAVAILABLE"
+
+    status = "EVIDENCE_AVAILABLE" if any(
+        value not in ("", "UNAVAILABLE") for value in evidence.values()
+    ) else "NOT_AVAILABLE"
+    return {"status": status, "properties": evidence}
+
 def collect_interfaces():
     return {
         "platform": platform.system(),
+        "android_wifi_evidence": detect_android_wifi_evidence(),
         "sys_interfaces": detect_sys_interfaces(),
         "wireless_interfaces": detect_wireless_interfaces(),
         "ip_interfaces": detect_ip_interfaces()

@@ -3,6 +3,7 @@ import shutil
 import subprocess
 
 from wireless.interface_detection import collect_interfaces
+from wireless.driver_detection import collect_driver_information
 from core.compatibility import collect_compatibility
 
 
@@ -90,6 +91,7 @@ def collect_capability_assessment():
     return {
         "platform": platform.system(),
         "interfaces": collect_interfaces(),
+        "driver_information": collect_driver_information(),
         "monitor_mode": assess_monitor_mode(),
         "packet_injection": assess_packet_injection(),
         "utilities": {
@@ -106,6 +108,20 @@ def display_capability_assessment(report):
     print("=================================")
 
     print(f"\nPlatform: {report['platform']}")
+    driver_info = report.get("driver_information", {})
+    print("\n[DRIVER INFORMATION]")
+    print(f"Status: {driver_info.get('status', 'UNKNOWN')}")
+
+    for driver in driver_info.get("drivers", []):
+        print(f"Interface: {driver.get('interface', 'UNKNOWN')}")
+        print(f"Driver: {driver.get('driver', 'UNKNOWN')}")
+
+    android = report.get("interfaces", {}).get("android_wifi_evidence", {})
+    print("\n[ANDROID WIFI EVIDENCE]")
+    print(f"Status: {android.get('status', 'UNKNOWN')}")
+
+    for name, value in android.get("properties", {}).items():
+        print(f"{name.replace('_', ' ').title()}: {value}")
 
     print("\n[MONITOR MODE]")
     print(f"Status: {report['monitor_mode']['status']}")

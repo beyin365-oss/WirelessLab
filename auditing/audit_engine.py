@@ -32,6 +32,12 @@ def evaluate_audit_readiness(session_id):
         and packet_injection == "VERIFIED"
     )
 
+    wireless = interfaces.get("wireless_interfaces", {})
+    wireless_available = (
+        wireless.get("status") == "AVAILABLE"
+        and bool(wireless.get("interfaces"))
+    )
+
     return {
         "status": "ASSESSED",
         "session_id": session["session_id"],
@@ -41,7 +47,7 @@ def evaluate_audit_readiness(session_id):
         "capabilities": capabilities,
         "passive_assessment": (
             "INTERFACE_ACCESS_AVAILABLE"
-            if interfaces.get("status") == "AVAILABLE"
+            if wireless_available
             else "NOT_VERIFIED"
         ),
         "active_testing": (

@@ -69,17 +69,20 @@ def inspect_driver(interface_name):
 def collect_driver_information():
     interfaces = collect_interfaces()
     wireless = interfaces["wireless_interfaces"]
+    android_evidence = interfaces.get("android_wifi_evidence", {})
 
     if wireless["status"] != "AVAILABLE":
         return {
             "status": wireless["status"],
-            "drivers": []
+            "drivers": [],
+            "android_wifi_evidence": android_evidence
         }
 
     if not wireless["interfaces"]:
         return {
             "status": "NO_WIRELESS_INTERFACES",
-            "drivers": []
+            "drivers": [],
+            "android_wifi_evidence": android_evidence
         }
 
     results = [
@@ -89,7 +92,8 @@ def collect_driver_information():
 
     return {
         "status": "AVAILABLE",
-        "drivers": results
+        "drivers": results,
+        "android_wifi_evidence": android_evidence
     }
 
 
