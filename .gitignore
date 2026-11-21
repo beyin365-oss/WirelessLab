@@ -18,3 +18,7 @@ usb_descriptor_reader
 # Local audit records
 auditing/sessions/*.json
 auditing/results/*.json
+
+# Local wireless test captures
+wirelesslab_*.pcap
+wirelesslab_*.pcapng

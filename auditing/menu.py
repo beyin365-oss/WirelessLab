@@ -1,5 +1,7 @@
 from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions
 from auditing.audit_engine import evaluate_audit_readiness, record_audit_result, load_audit_result
+from auditing.capture_reader import inspect_capture
+from wireless.frame_analyzer import analyze_wireless_capture
 
 
 def create_session_menu():
@@ -148,6 +150,66 @@ def view_result_menu():
         print("Severity:", finding.get("severity", "UNKNOWN"))
 
 
+
+def analyze_capture_menu():
+    print("\n========== OFFLINE CAPTURE ANALYSIS ==========")
+    session_id = input("Enter saved authorized audit session ID: ").strip()
+    file_path = input("Enter PCAP/PCAPNG file path: ").strip()
+
+    capture = inspect_capture(file_path)
+    if capture.get("status") != "ANALYZED":
+        print("\nCapture validation failed:", capture.get("status"))
+        print(capture.get("reason", ""))
+        return
+
+    analysis = analyze_wireless_capture(file_path)
+    if analysis.get("status") != "ANALYZED":
+        print("\nCapture analysis failed:", analysis.get("status"))
+        print(analysis.get("reason", ""))
+        return
+
+    findings = []
+    for network in analysis.get("networks", []):
+        warnings = network.get("security_warnings", [])
+        severity_order = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
+        severity = max(
+            (warning.get("severity", "INFO") for warning in warnings),
+            key=lambda value: severity_order.get(value, 0),
+            default="INFO"
+        )
+        findings.append({
+            "category": "WIRELESS_SECURITY_OBSERVATION",
+            "observation": (
+                "Offline capture advertised security: "
+                + str(network.get("security", "UNKNOWN"))
+            ),
+            "severity": severity,
+            "source_capture": capture["filename"],
+            "ssid": network.get("ssid"),
+            "bssid": network.get("bssid"),
+            "security": network.get("security"),
+            "security_warnings": warnings
+        })
+
+    result = record_audit_result(
+        session_id,
+        "OFFLINE_CAPTURE_ANALYSIS",
+        findings
+    )
+
+    if result.get("status") != "SAVED":
+        print("\nUnable to save analysis:", result.get("status"))
+        return
+
+    print("\nOffline capture analysis completed.")
+    print("Capture:", capture["filename"])
+    print("Packets:", capture["packet_count"])
+    print("Wireless frames:", capture["wireless_frame_count"])
+    print("Networks:", analysis.get("network_count", 0))
+    print("Saved result ID:", result["result_id"])
+    print("Note: These are offline capture observations, not live network findings.")
+
+
 def show_audit_menu():
     while True:
         print("\n========== WIRELESSLAB AUDITING ==========")
@@ -156,7 +218,8 @@ def show_audit_menu():
         print("3. Evaluate Audit Readiness")
         print("4. Record Audit Findings")
         print("5. View Saved Audit Result")
-        print("6. Return to Main Menu")
+        print("6. Analyze Offline Wireless Capture")
+        print("7. Return to Main Menu")
 
         choice = input("\nSelect an option: ").strip()
 
@@ -171,6 +234,8 @@ def show_audit_menu():
         elif choice == "5":
             view_result_menu()
         elif choice == "6":
+            analyze_capture_menu()
+        elif choice == "7":
             break
         else:
             print("\nInvalid option. Please try again.")
