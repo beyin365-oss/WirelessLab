@@ -6,7 +6,8 @@ from core.report_storage import save_report
 from core.report_history import view_saved_reports, open_latest_report
 from core.report_export import export_reports
 from core.report_import import import_reports
-from wireless.usb_detection import display_usb_information
+from wireless.usb_detection import display_usb_information, detect_usb_devices
+from wireless.usb_identification import identify_detected_devices
 
 
 def show_menu():
@@ -24,7 +25,8 @@ def show_menu():
         print("8. Export Diagnostic Reports")
         print("9. Import Diagnostic Reports")
         print("10. USB Detection")
-        print("11. Exit")
+        print("11. USB Identification")
+        print("12. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -64,6 +66,10 @@ def show_menu():
             display_usb_information()
 
         elif choice == "11":
+            report = detect_usb_devices()
+            identify_detected_devices(report)
+
+        elif choice == "12":
             print("\nWirelessLab closed.")
             break
 
