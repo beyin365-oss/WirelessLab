@@ -10,6 +10,7 @@ from wireless.usb_detection import display_usb_information, detect_usb_devices
 from wireless.usb_identification import identify_detected_devices
 from wireless.usb_descriptor_bridge import display_usb_descriptor_results
 from wireless.capability_assessment import collect_capability_assessment, display_capability_assessment
+from wireless.driver_detection import display_driver_information
 
 
 def show_menu():
@@ -30,7 +31,8 @@ def show_menu():
         print("11. USB Identification")
         print("12. USB Descriptor Inspection")
         print("13. Wireless Capability Assessment")
-        print("14. Exit")
+        print("14. Wireless Driver Detection")
+        print("15. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -81,6 +83,9 @@ def show_menu():
             display_capability_assessment(report)
 
         elif choice == "14":
+            display_driver_information()
+
+        elif choice == "15":
             print("\nWirelessLab closed.")
             break
 
