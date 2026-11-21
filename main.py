@@ -8,6 +8,7 @@ from core.report_export import export_reports
 from core.report_import import import_reports
 from wireless.usb_detection import display_usb_information, detect_usb_devices
 from wireless.usb_identification import identify_detected_devices
+from wireless.usb_descriptor_bridge import display_usb_descriptor_results
 
 
 def show_menu():
@@ -26,7 +27,8 @@ def show_menu():
         print("9. Import Diagnostic Reports")
         print("10. USB Detection")
         print("11. USB Identification")
-        print("12. Exit")
+        print("12. USB Descriptor Inspection")
+        print("13. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -70,6 +72,9 @@ def show_menu():
             identify_detected_devices(report)
 
         elif choice == "12":
+            display_usb_descriptor_results()
+
+        elif choice == "13":
             print("\nWirelessLab closed.")
             break
 
