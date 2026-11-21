@@ -63,6 +63,9 @@ def record_audit_result(session_id, assessment_type, findings):
 
     if session_result["status"] != "LOADED":
         return {"status": "SESSION_UNAVAILABLE"}
+    session = session_result["session"]
+    if session.get("authorization_confirmed") is not True:
+        return {"status": "AUTHORIZATION_REQUIRED"}
 
     if not isinstance(assessment_type, str) or not assessment_type.strip():
         return {"status": "INVALID_ASSESSMENT_TYPE"}

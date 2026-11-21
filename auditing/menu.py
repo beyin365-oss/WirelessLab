@@ -1,3 +1,5 @@
+from wireless.injection.readiness import assess_injection_readiness
+from wireless.injection.results import save_injection_readiness
 from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions
 from auditing.audit_engine import evaluate_audit_readiness, record_audit_result, load_audit_result
 from auditing.capture_reader import inspect_capture
@@ -210,6 +212,30 @@ def analyze_capture_menu():
     print("Note: These are offline capture observations, not live network findings.")
 
 
+def injection_readiness_menu():
+    print("\n========== INJECTION READINESS ==========")
+    session_id = input("Enter saved authorized session ID: ").strip()
+    readiness = assess_injection_readiness(session_id)
+    if readiness.get("status") != "ASSESSED":
+        print("\nAssessment failed:", readiness.get("status"))
+        print("Reason:", readiness.get("reason", "Unavailable"))
+        return
+    print("\nTarget:", readiness["target"])
+    print("Scope:", readiness["scope"])
+    print("Hardware:", readiness["hardware_status"])
+    print("Driver:", readiness["driver_status"])
+    print("Monitor mode:", readiness["monitor_mode"])
+    print("Packet injection:", readiness["packet_injection"])
+    print("Injection ready:", readiness["injection_ready"])
+    result = save_injection_readiness(session_id, readiness)
+    if result.get("status") == "SAVED":
+        print("\nAssessment saved.")
+        print("Result ID:", result["result_id"])
+    else:
+        print("\nUnable to save assessment:", result.get("status"))
+    print("Packet transmission: NOT_TESTED")
+
+
 def show_audit_menu():
     while True:
         print("\n========== WIRELESSLAB AUDITING ==========")
@@ -219,10 +245,9 @@ def show_audit_menu():
         print("4. Record Audit Findings")
         print("5. View Saved Audit Result")
         print("6. Analyze Offline Wireless Capture")
-        print("7. Return to Main Menu")
-
+        print("7. Injection Readiness Assessment")
+        print("8. Return to Main Menu")
         choice = input("\nSelect an option: ").strip()
-
         if choice == "1":
             create_session_menu()
         elif choice == "2":
@@ -236,6 +261,8 @@ def show_audit_menu():
         elif choice == "6":
             analyze_capture_menu()
         elif choice == "7":
+            injection_readiness_menu()
+        elif choice == "8":
             break
         else:
             print("\nInvalid option. Please try again.")
