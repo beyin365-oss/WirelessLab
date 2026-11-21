@@ -1,0 +1,176 @@
+from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions
+from auditing.audit_engine import evaluate_audit_readiness, record_audit_result, load_audit_result
+
+
+def create_session_menu():
+    print("\n========== CREATE AUDIT SESSION ==========")
+
+    target = input("Authorized target name: ").strip()
+    scope = input("Authorized testing scope: ").strip()
+
+    confirmation = input(
+        "Do you have permission to test this target? Type YES: "
+    ).strip()
+
+    session = create_audit_session(
+        target,
+        scope,
+        confirmation == "YES"
+    )
+
+    if session.get("status") != "PLANNED":
+        print("\nSession creation failed:", session.get("status"))
+        return
+
+    result = save_audit_session(session)
+
+    if result.get("status") == "SAVED":
+        print("\nAudit session created successfully.")
+        print("Session ID:", session["session_id"])
+    else:
+        print("\nSession could not be saved:", result.get("status"))
+
+
+def list_sessions_menu():
+    print("\n========== SAVED AUDIT SESSIONS ==========")
+
+    result = list_audit_sessions()
+
+    if result.get("status") != "AVAILABLE":
+        print("Unable to retrieve audit sessions.")
+        return
+
+    if result.get("count", 0) == 0:
+        print("No saved audit sessions.")
+        return
+
+    for session in result["sessions"]:
+        print("\nSession ID:", session["session_id"])
+        print("Target:", session["target"])
+        print("Scope:", session["scope"])
+        print("Status:", session["status"])
+        print("Created:", session["created_at"])
+
+    print("\nTotal sessions:", result["count"])
+
+
+def evaluate_session_menu():
+    print("\n========== AUDIT READINESS ==========")
+
+    session_id = input("Enter saved session ID: ").strip()
+
+    result = evaluate_audit_readiness(session_id)
+
+    print("\nAssessment status:", result.get("status"))
+
+    if result.get("status") != "ASSESSED":
+        print("Reason:", result.get("reason", "Assessment unavailable"))
+        return
+
+    print("Target:", result["target"])
+    print("Scope:", result["scope"])
+    print("Passive assessment:", result["passive_assessment"])
+    print("Active testing:", result["active_testing"])
+
+    print("\nCapability details:")
+    capabilities = result.get("capabilities", {})
+
+    display = capabilities.get("monitor_mode", {})
+    print("Monitor mode:", display.get("status", "UNKNOWN"))
+
+    injection = capabilities.get("packet_injection", {})
+    print("Packet injection:", injection.get("status", "UNKNOWN"))
+
+
+def record_findings_menu():
+    print("\n========== RECORD AUDIT FINDINGS ==========")
+
+    session_id = input("Enter saved session ID: ").strip()
+
+    assessment_type = input(
+        "Assessment type (e.g. PASSIVE_ASSESSMENT): "
+    ).strip()
+
+    category = input("Finding category: ").strip()
+    observation = input("Describe the observation: ").strip()
+    severity = input("Severity (INFO/LOW/MEDIUM/HIGH): ").strip().upper()
+
+    if not category or not observation:
+        print("\nCategory and observation are required.")
+        return
+
+    if severity not in ("INFO", "LOW", "MEDIUM", "HIGH"):
+        print("\nInvalid severity.")
+        return
+
+    findings = [{
+        "category": category,
+        "observation": observation,
+        "severity": severity
+    }]
+
+    result = record_audit_result(
+        session_id,
+        assessment_type,
+        findings
+    )
+
+    if result.get("status") == "SAVED":
+        print("\nFindings saved successfully.")
+        print("Result ID:", result["result_id"])
+    else:
+        print("\nUnable to save findings:", result.get("status"))
+
+
+def view_result_menu():
+    print("\n========== VIEW AUDIT RESULT ==========")
+
+    result_id = input("Enter Result ID: ").strip()
+
+    response = load_audit_result(result_id)
+
+    if response.get("status") != "LOADED":
+        print("\nUnable to load result:", response.get("status"))
+        return
+
+    result = response["result"]
+
+    print("\nResult ID:", result["result_id"])
+    print("Session ID:", result["session_id"])
+    print("Assessment:", result["assessment_type"])
+    print("Recorded:", result["recorded_at"])
+    print("Finding count:", result["finding_count"])
+
+    for number, finding in enumerate(result["findings"], 1):
+        print(f"\nFinding {number}")
+        print("Category:", finding.get("category", "UNKNOWN"))
+        print("Observation:", finding.get("observation", ""))
+        print("Severity:", finding.get("severity", "UNKNOWN"))
+
+
+def show_audit_menu():
+    while True:
+        print("\n========== WIRELESSLAB AUDITING ==========")
+        print("1. Create Audit Session")
+        print("2. List Audit Sessions")
+        print("3. Evaluate Audit Readiness")
+        print("4. Record Audit Findings")
+        print("5. View Saved Audit Result")
+        print("6. Return to Main Menu")
+
+        choice = input("\nSelect an option: ").strip()
+
+        if choice == "1":
+            create_session_menu()
+        elif choice == "2":
+            list_sessions_menu()
+        elif choice == "3":
+            evaluate_session_menu()
+        elif choice == "4":
+            record_findings_menu()
+        elif choice == "5":
+            view_result_menu()
+        elif choice == "6":
+            break
+        else:
+            print("\nInvalid option. Please try again.")

@@ -12,6 +12,7 @@ from wireless.usb_descriptor_bridge import display_usb_descriptor_results
 from wireless.capability_assessment import collect_capability_assessment, display_capability_assessment
 from wireless.driver_detection import display_driver_information
 from wireless.chipset_identification import identify_chipset, display_chipset_identification
+from auditing.menu import show_audit_menu
 
 
 def show_menu():
@@ -34,7 +35,8 @@ def show_menu():
         print("13. Wireless Capability Assessment")
         print("14. Wireless Driver Detection")
         print("15. Chipset Identification")
-        print("16. Exit")
+        print("16. Audit Workflow")
+        print("17. Exit")
         print("================================")
 
         choice = input("Select an option: ").strip()
@@ -99,6 +101,9 @@ def show_menu():
                 print("Driver Support: NOT_VERIFIED")
 
         elif choice == "16":
+            show_audit_menu()
+
+        elif choice == "17":
             print("\nWirelessLab closed.")
             break
 

@@ -14,3 +14,7 @@ reports/*.json
 # Editor and system files
 .DS_Store
 usb_descriptor_reader
+
+# Local audit records
+auditing/sessions/*.json
+auditing/results/*.json
