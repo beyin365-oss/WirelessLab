@@ -1,3 +1,6 @@
+from wireless.hardware_database import load_hardware_database
+
+
 def normalize_usb_id(value):
     if not isinstance(value, str):
         return None
@@ -12,10 +15,6 @@ def normalize_usb_id(value):
         return value
     except ValueError:
         return None
-
-
-# Add only hardware mappings verified against reliable references.
-CHIPSET_DATABASE = {}
 
 
 def identify_chipset(device):
@@ -38,7 +37,19 @@ def identify_chipset(device):
         }
 
     hardware_id = f"{vendor_id}:{product_id}"
-    match = CHIPSET_DATABASE.get(hardware_id)
+
+    database_report = load_hardware_database()
+
+    if database_report["status"] != "VALID":
+        return {
+            "status": "DATABASE_UNAVAILABLE",
+            "hardware_id": hardware_id,
+            "chipset": "UNKNOWN",
+            "driver_support": "NOT_VERIFIED",
+            "errors": database_report["errors"]
+        }
+
+    match = database_report["database"].get(hardware_id)
 
     if match is None:
         return {
@@ -57,6 +68,9 @@ def identify_chipset(device):
         "hardware_id": hardware_id,
         "manufacturer": match["manufacturer"],
         "chipset": match["chipset"],
+        "source": match["source"],
+        "verified_on": match["verified_on"],
+        "confidence": match["confidence"],
         "driver_support": "NOT_VERIFIED"
     }
 
@@ -74,6 +88,9 @@ def display_chipset_identification(report):
     print(f"Hardware ID: {report.get('hardware_id', 'UNKNOWN')}")
     print(f"Manufacturer: {report.get('manufacturer', 'UNKNOWN')}")
     print(f"Chipset: {report.get('chipset', 'UNKNOWN')}")
+    print(f"Evidence Source: {report.get('source', 'UNKNOWN')}")
+    print(f"Verified On: {report.get('verified_on', 'UNKNOWN')}")
+    print(f"Confidence: {report.get('confidence', 'UNKNOWN')}")
     print(f"Driver Support: {report.get('driver_support', 'NOT_VERIFIED')}")
 
     print("================================")
