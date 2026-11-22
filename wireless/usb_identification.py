@@ -9,15 +9,8 @@ def extract_usb_strings(output):
     if not isinstance(output, str):
         return {}
 
-    manufacturer = re.search(
-        r"Manufacturer:\s*(.+)",
-        output
-    )
-
-    product = re.search(
-        r"Product:\s*(.+)",
-        output
-    )
+    manufacturer = re.search(r"Manufacturer:\s*(.+)", output)
+    product = re.search(r"Product:\s*(.+)", output)
 
     return {
         "manufacturer": (
@@ -100,19 +93,24 @@ def display_identification(report):
     print("================================")
 
 
-def identify_detected_devices(usb_report):
-    if not isinstance(usb_report, dict):
-        print("\nInvalid USB report. Identification cannot continue.")
-        return []
+def identify_linux_devices(devices):
+    results = []
 
-    if usb_report.get("status") != "AVAILABLE":
-        print("\nUSB device listing is unavailable.")
-        return []
+    for device in devices:
+        identification = identify_usb_device(device)
 
-    if not usb_report.get("devices"):
-        print("\nNo USB devices detected.")
-        return []
+        identification["source"] = "LINUX_SYSFS"
+        identification["usb_device"] = device.get(
+            "device", "UNKNOWN"
+        )
 
+        results.append(identification)
+        display_identification(identification)
+
+    return results
+
+
+def identify_termux_devices(usb_report):
     descriptor_report = inspect_connected_usb_devices(usb_report)
 
     if descriptor_report.get("status") != "COMPLETED":
@@ -139,7 +137,53 @@ def identify_detected_devices(usb_report):
         device = {**identifiers, **descriptors}
 
         identification = identify_usb_device(device)
+        identification["source"] = "TERMUX_DESCRIPTOR"
+
         results.append(identification)
         display_identification(identification)
+
+    return results
+
+
+def identify_detected_devices(usb_report):
+    if not isinstance(usb_report, dict):
+        print("\nInvalid USB report. Identification cannot continue.")
+        return []
+
+    if usb_report.get("status") != "AVAILABLE":
+        print("\nUSB device listing is unavailable.")
+        return []
+
+    devices = usb_report.get("devices", [])
+
+    if not isinstance(devices, list) or not devices:
+        print("\nNo USB devices detected.")
+        return []
+
+    linux_devices = [
+        device for device in devices
+        if isinstance(device, dict)
+        and device.get("source") == "LINUX_SYSFS"
+    ]
+
+    other_devices = [
+        device for device in devices
+        if not (
+            isinstance(device, dict)
+            and device.get("source") == "LINUX_SYSFS"
+        )
+    ]
+
+    results = []
+
+    if linux_devices:
+        results.extend(identify_linux_devices(linux_devices))
+
+    if other_devices:
+        termux_report = {
+            **usb_report,
+            "devices": other_devices
+        }
+        results.extend(identify_termux_devices(termux_report))
 
     return results

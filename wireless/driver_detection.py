@@ -3,8 +3,20 @@ from pathlib import Path
 from wireless.interface_detection import collect_interfaces
 
 
+SYS_NET = Path("/sys/class/net")
+
+
 def inspect_driver(interface_name):
-    device_path = Path("/sys/class/net") / interface_name / "device"
+    if not isinstance(interface_name, str) or not interface_name:
+        return {
+            "interface": interface_name,
+            "status": "INVALID_INTERFACE",
+            "driver": "UNKNOWN",
+            "vendor_id": "UNKNOWN",
+            "device_id": "UNKNOWN"
+        }
+
+    device_path = SYS_NET / interface_name / "device"
 
     if not device_path.exists():
         return {
@@ -28,13 +40,13 @@ def inspect_driver(interface_name):
         device_file = device_path / "device"
 
         vendor_id = (
-            vendor_file.read_text().strip()
+            vendor_file.read_text().strip().lower()
             if vendor_file.exists()
             else "UNKNOWN"
         )
 
         device_id = (
-            device_file.read_text().strip()
+            device_file.read_text().strip().lower()
             if device_file.exists()
             else "UNKNOWN"
         )
@@ -43,33 +55,33 @@ def inspect_driver(interface_name):
             "interface": interface_name,
             "status": "AVAILABLE",
             "driver": driver,
+            "driver_linked": driver != "UNKNOWN",
             "vendor_id": vendor_id,
             "device_id": device_id
         }
 
     except PermissionError:
-        return {
-            "interface": interface_name,
-            "status": "RESTRICTED",
-            "driver": "UNKNOWN",
-            "vendor_id": "UNKNOWN",
-            "device_id": "UNKNOWN"
-        }
-
+        status = "RESTRICTED"
     except OSError:
-        return {
-            "interface": interface_name,
-            "status": "UNAVAILABLE",
-            "driver": "UNKNOWN",
-            "vendor_id": "UNKNOWN",
-            "device_id": "UNKNOWN"
-        }
+        status = "UNAVAILABLE"
+
+    return {
+        "interface": interface_name,
+        "status": status,
+        "driver": "UNKNOWN",
+        "driver_linked": False,
+        "vendor_id": "UNKNOWN",
+        "device_id": "UNKNOWN"
+    }
 
 
 def collect_driver_information():
     interfaces = collect_interfaces()
     wireless = interfaces["wireless_interfaces"]
-    android_evidence = interfaces.get("android_wifi_evidence", {})
+
+    android_evidence = interfaces.get(
+        "android_wifi_evidence", {}
+    )
 
     if wireless["status"] != "AVAILABLE":
         return {
@@ -103,16 +115,15 @@ def display_driver_information():
     print("\n========== WIRELESSLAB ==========")
     print("       WIRELESS DRIVER DETECTION")
     print("================================")
-
     print(f"\nStatus: {report['status']}")
 
     for driver in report["drivers"]:
         print(f"\nInterface: {driver['interface']}")
         print(f"Driver: {driver['driver']}")
+        print(f"Driver linked: {driver.get('driver_linked', False)}")
         print(f"Vendor ID: {driver['vendor_id']}")
         print(f"Device ID: {driver['device_id']}")
         print(f"Inspection: {driver['status']}")
 
     print("\n================================")
-
     return report

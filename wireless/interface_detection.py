@@ -3,35 +3,26 @@ import subprocess
 from pathlib import Path
 
 
+INTERFACE_DIRECTORY = Path("/sys/class/net")
+
+
 def detect_sys_interfaces():
-    interface_directory = Path("/sys/class/net")
-
     try:
-        interfaces = list(interface_directory.iterdir())
-        return {
-            "status": "AVAILABLE",
-            "interfaces": [item.name for item in interfaces]
-        }
-
+        interfaces = sorted(item.name for item in INTERFACE_DIRECTORY.iterdir())
+        return {"status": "AVAILABLE", "interfaces": interfaces}
     except PermissionError:
-        return {
-            "status": "RESTRICTED",
-            "interfaces": []
-        }
-
+        return {"status": "RESTRICTED", "interfaces": []}
+    except FileNotFoundError:
+        return {"status": "UNAVAILABLE", "interfaces": []}
     except OSError:
-        return {
-            "status": "UNAVAILABLE",
-            "interfaces": []
-        }
+        return {"status": "UNAVAILABLE", "interfaces": []}
 
 
 def detect_wireless_interfaces():
-    interface_directory = Path("/sys/class/net")
     wireless_interfaces = []
 
     try:
-        for interface in interface_directory.iterdir():
+        for interface in INTERFACE_DIRECTORY.iterdir():
             wireless_path = interface / "wireless"
 
             if wireless_path.exists():
@@ -39,20 +30,12 @@ def detect_wireless_interfaces():
 
         return {
             "status": "AVAILABLE",
-            "interfaces": wireless_interfaces
+            "interfaces": sorted(wireless_interfaces)
         }
-
     except PermissionError:
-        return {
-            "status": "RESTRICTED",
-            "interfaces": []
-        }
-
+        return {"status": "RESTRICTED", "interfaces": []}
     except OSError:
-        return {
-            "status": "UNAVAILABLE",
-            "interfaces": []
-        }
+        return {"status": "UNAVAILABLE", "interfaces": []}
 
 
 def detect_ip_interfaces():
@@ -65,34 +48,18 @@ def detect_ip_interfaces():
         )
 
         if result.returncode != 0:
-            return {
-                "status": "RESTRICTED",
-                "output": []
-            }
+            return {"status": "RESTRICTED", "output": []}
 
         return {
             "status": "AVAILABLE",
             "output": result.stdout.strip().splitlines()
         }
-
     except FileNotFoundError:
-        return {
-            "status": "NOT_INSTALLED",
-            "output": []
-        }
-
+        return {"status": "NOT_INSTALLED", "output": []}
     except subprocess.TimeoutExpired:
-        return {
-            "status": "TIMEOUT",
-            "output": []
-        }
-
+        return {"status": "TIMEOUT", "output": []}
     except OSError:
-        return {
-            "status": "UNAVAILABLE",
-            "output": []
-        }
-
+        return {"status": "UNAVAILABLE", "output": []}
 
 
 def detect_android_wifi_evidence():
@@ -105,22 +72,33 @@ def detect_android_wifi_evidence():
         "configured_ap_interface": "ro.vendor.wifi.sap.interface",
         "configured_concurrent_ap_interface": "ro.vendor.wifi.sap.concurrent.iface"
     }
+
     evidence = {}
 
     for name, property_name in property_names.items():
         try:
             result = subprocess.run(
                 ["getprop", property_name],
-                capture_output=True, text=True, timeout=3
+                capture_output=True,
+                text=True,
+                timeout=3
             )
-            evidence[name] = result.stdout.strip() if result.returncode == 0 else "UNAVAILABLE"
+            evidence[name] = (
+                result.stdout.strip()
+                if result.returncode == 0
+                else "UNAVAILABLE"
+            )
         except (OSError, subprocess.TimeoutExpired):
             evidence[name] = "UNAVAILABLE"
 
-    status = "EVIDENCE_AVAILABLE" if any(
-        value not in ("", "UNAVAILABLE") for value in evidence.values()
-    ) else "NOT_AVAILABLE"
+    status = (
+        "EVIDENCE_AVAILABLE"
+        if any(value not in ("", "UNAVAILABLE") for value in evidence.values())
+        else "NOT_AVAILABLE"
+    )
+
     return {"status": status, "properties": evidence}
+
 
 def collect_interfaces():
     return {
@@ -138,24 +116,20 @@ def display_interfaces():
     print("\n========== WIRELESSLAB ==========")
     print("     NETWORK INTERFACE DETECTION")
     print("================================")
-
     print(f"\nPlatform: {report['platform']}")
 
     print("\n[NETWORK INTERFACES]")
     print(f"Status: {report['sys_interfaces']['status']}")
-
     for interface in report["sys_interfaces"]["interfaces"]:
         print(f"- {interface}")
 
     print("\n[WIRELESS INTERFACES]")
     print(f"Status: {report['wireless_interfaces']['status']}")
-
     for interface in report["wireless_interfaces"]["interfaces"]:
         print(f"- {interface}")
 
     print("\n[IP LINK INFORMATION]")
     print(f"Status: {report['ip_interfaces']['status']}")
-
     for interface in report["ip_interfaces"]["output"]:
         print(f"- {interface}")
 
