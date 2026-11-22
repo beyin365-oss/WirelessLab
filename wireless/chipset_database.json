@@ -1,1 +1,27 @@
-{}
+{
+    "0bda:8812": {
+        "manufacturer": "Realtek",
+        "chipset": "RTL8812AU",
+        "source": "Aircrack-ng compatibility documentation; Linux Kernel Driver Database; ALFA Linux support documentation",
+        "verified_on": "2026-11-22",
+        "confidence": "MEDIUM",
+        "drivers": [
+            "88XXau (legacy third-party driver)",
+            "rtw88_8812au (mainline Linux kernel driver)"
+        ],
+        "driver_support": {
+            "status": "NOT_VERIFIED"
+        },
+        "monitor_mode": {
+            "status": "NOT_VERIFIED"
+        },
+        "packet_injection": {
+            "status": "NOT_VERIFIED"
+        },
+        "kernel_compatibility": [
+            "rtw88_8812au module listed from Linux kernel 6.13",
+            "USB ID 0bda:8812 listed from Linux kernel 6.14",
+            "Actual adapter binding and operation require hardware and driver validation"
+        ]
+    }
+}

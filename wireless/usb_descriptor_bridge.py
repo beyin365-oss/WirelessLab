@@ -87,8 +87,8 @@ def read_usb_descriptor(device):
         }
 
 
-def inspect_connected_usb_devices():
-    report = check_usb_availability()
+def inspect_connected_usb_devices(usb_report=None):
+    report = check_usb_availability() if usb_report is None else usb_report
 
     results = []
 

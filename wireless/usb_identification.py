@@ -1,38 +1,71 @@
+import re
+
+from wireless.chipset_identification import identify_chipset
+from wireless.usb_descriptor_bridge import inspect_connected_usb_devices
+from wireless.usb_descriptor_parser import extract_usb_ids
+
+
+def extract_usb_strings(output):
+    if not isinstance(output, str):
+        return {}
+
+    manufacturer = re.search(
+        r"Manufacturer:\s*(.+)",
+        output
+    )
+
+    product = re.search(
+        r"Product:\s*(.+)",
+        output
+    )
+
+    return {
+        "manufacturer": (
+            manufacturer.group(1).strip()
+            if manufacturer else "UNKNOWN"
+        ),
+        "product": (
+            product.group(1).strip()
+            if product else "UNKNOWN"
+        )
+    }
+
+
 def identify_usb_device(device):
-    """
-    Identify a USB device using its available descriptors.
-
-    This function does not access hardware directly.
-    It analyses information supplied by another module.
-    """
-
     if not isinstance(device, dict):
         return {
             "status": "INVALID_DATA",
             "device_type": "UNKNOWN"
         }
 
-    vendor_id = device.get("vendor_id")
-    product_id = device.get("product_id")
+    identifiers = {
+        "vendor_id": device.get("vendor_id"),
+        "product_id": device.get("product_id")
+    }
 
-    manufacturer = device.get("manufacturer")
-    product = device.get("product")
-
-    if not vendor_id or not product_id:
-        identification_status = "INCOMPLETE"
-    else:
-        identification_status = "IDENTIFIERS_AVAILABLE"
+    chipset_report = identify_chipset(identifiers)
 
     return {
-        "status": identification_status,
-        "vendor_id": vendor_id or "UNKNOWN",
-        "product_id": product_id or "UNKNOWN",
-        "manufacturer": manufacturer or "UNKNOWN",
-        "product": product or "UNKNOWN",
+        "status": chipset_report.get("status", "UNKNOWN"),
+        "vendor_id": identifiers["vendor_id"] or "UNKNOWN",
+        "product_id": identifiers["product_id"] or "UNKNOWN",
+        "manufacturer": device.get("manufacturer", "UNKNOWN"),
+        "product": device.get("product", "UNKNOWN"),
         "device_type": "UNCLASSIFIED",
         "wireless_adapter": "NOT VERIFIED",
-        "chipset": "NOT VERIFIED",
-        "driver_support": "NOT VERIFIED"
+        "chipset": chipset_report.get("chipset", "UNKNOWN"),
+        "driver_support": chipset_report.get(
+            "driver_support", {"status": "NOT_VERIFIED"}
+        ),
+        "monitor_mode": chipset_report.get(
+            "monitor_mode", {"status": "NOT_VERIFIED"}
+        ),
+        "packet_injection": chipset_report.get(
+            "packet_injection", {"status": "NOT_VERIFIED"}
+        ),
+        "kernel_compatibility": chipset_report.get(
+            "kernel_compatibility", []
+        )
     }
 
 
@@ -41,48 +74,66 @@ def display_identification(report):
     print("       USB DEVICE IDENTIFICATION")
     print("================================")
 
-    print(f"\nIdentification: {report['status']}")
-    print(f"Vendor ID: {report['vendor_id']}")
-    print(f"Product ID: {report['product_id']}")
-    print(f"Manufacturer: {report['manufacturer']}")
-    print(f"Product: {report['product']}")
+    print("\nIdentification:", report.get("status", "UNKNOWN"))
+    print("Vendor ID:", report.get("vendor_id", "UNKNOWN"))
+    print("Product ID:", report.get("product_id", "UNKNOWN"))
+    print("Manufacturer:", report.get("manufacturer", "UNKNOWN"))
+    print("Product:", report.get("product", "UNKNOWN"))
 
     print("\n[DEVICE CLASSIFICATION]")
-    print(f"Device type: {report['device_type']}")
-    print(f"Wireless adapter: {report['wireless_adapter']}")
+    print("Device type:", report.get("device_type", "UNKNOWN"))
+    print("Wireless adapter:", report.get("wireless_adapter", "NOT VERIFIED"))
 
     print("\n[HARDWARE COMPATIBILITY]")
-    print(f"Chipset: {report['chipset']}")
-    print(f"Driver support: {report['driver_support']}")
+    print("Chipset:", report.get("chipset", "UNKNOWN"))
+    print("Driver support:", report.get("driver_support", {}))
+    print("Monitor mode:", report.get("monitor_mode", {}))
+    print("Packet injection:", report.get("packet_injection", {}))
+    print("Kernel compatibility:", report.get("kernel_compatibility", []))
 
     print("\n================================")
     print("Identification completed.")
     print("================================")
+
 
 def identify_detected_devices(usb_report):
     if not isinstance(usb_report, dict):
         print("\nInvalid USB report. Identification cannot continue.")
         return []
 
-    devices = usb_report.get("devices", [])
-
-    print("\n========== WIRELESSLAB ==========")
-    print("     USB IDENTIFICATION")
-    print("================================")
-
     if usb_report.get("status") != "AVAILABLE":
         print("\nUSB device listing is unavailable.")
-        print("Identification cannot continue.")
         return []
 
-    if not devices:
+    if not usb_report.get("devices"):
         print("\nNo USB devices detected.")
-        print("No identification data is available.")
+        return []
+
+    descriptor_report = inspect_connected_usb_devices(usb_report)
+
+    if descriptor_report.get("status") != "COMPLETED":
+        print("\nUSB descriptor inspection unavailable.")
+        print("Status:", descriptor_report.get("status"))
         return []
 
     results = []
 
-    for device in devices:
+    for item in descriptor_report.get("results", []):
+        if item.get("status") != "SUCCESS":
+            print("\nUnable to read USB device:", item.get("device"))
+            print("Status:", item.get("status"))
+            continue
+
+        output = item.get("output", "")
+        identifiers = extract_usb_ids(output)
+
+        if not identifiers:
+            print("\nUSB identifiers could not be extracted.")
+            continue
+
+        descriptors = extract_usb_strings(output)
+        device = {**identifiers, **descriptors}
+
         identification = identify_usb_device(device)
         results.append(identification)
         display_identification(identification)

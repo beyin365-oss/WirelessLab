@@ -1,31 +1,9 @@
 import platform
-import re
+from wireless.usb_descriptor_parser import extract_usb_ids
 
 from wireless.capability_assessment import collect_capability_assessment
 from wireless.chipset_identification import identify_chipset
 from wireless.usb_descriptor_bridge import inspect_connected_usb_devices
-
-
-def extract_usb_ids(output):
-    if not isinstance(output, str):
-        return None
-
-    vendor = re.search(
-        r"Vendor ID:\s*(?:0x)?([0-9a-fA-F]{4})",
-        output
-    )
-    product = re.search(
-        r"Product ID:\s*(?:0x)?([0-9a-fA-F]{4})",
-        output
-    )
-
-    if not vendor or not product:
-        return None
-
-    return {
-        "vendor_id": vendor.group(1),
-        "product_id": product.group(1)
-    }
 
 
 def collect_injection_capability_verification():

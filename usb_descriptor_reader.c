@@ -62,14 +62,53 @@ int main(void) {
     );
 
     if (result == LIBUSB_SUCCESS) {
+        unsigned char manufacturer[256] = {0};
+        unsigned char product[256] = {0};
+
+        int manufacturer_length = -1;
+        int product_length = -1;
+
+        if (descriptor.iManufacturer) {
+            manufacturer_length =
+                libusb_get_string_descriptor_ascii(
+                    handle,
+                    descriptor.iManufacturer,
+                    manufacturer,
+                    sizeof(manufacturer) - 1
+                );
+        }
+
+        if (descriptor.iProduct) {
+            product_length =
+                libusb_get_string_descriptor_ascii(
+                    handle,
+                    descriptor.iProduct,
+                    product,
+                    sizeof(product) - 1
+                );
+        }
+
         printf("\n========== USB DESCRIPTOR ==========\n");
         printf("Vendor ID: %04X\n", descriptor.idVendor);
         printf("Product ID: %04X\n", descriptor.idProduct);
+
+        printf("Manufacturer: %s\n",
+               manufacturer_length > 0
+                   ? (char *)manufacturer
+                   : "UNAVAILABLE");
+
+        printf("Product: %s\n",
+               product_length > 0
+                   ? (char *)product
+                   : "UNAVAILABLE");
+
         printf("USB Version: %x.%02x\n",
                descriptor.bcdUSB >> 8,
                descriptor.bcdUSB & 0xff);
+
         printf("Device Class: %u\n",
                descriptor.bDeviceClass);
+
         printf("====================================\n");
     } else {
         printf("Descriptor reading failed: %s\n",
