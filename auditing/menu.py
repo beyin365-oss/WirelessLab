@@ -1,4 +1,4 @@
-from wireless.injection.readiness import assess_injection_readiness
+from wireless.injection.engine import prepare_injection_test
 from wireless.injection.results import save_injection_readiness
 from wireless.injection.capability_verification import collect_injection_capability_verification, display_injection_capability_verification
 from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions
@@ -216,12 +216,17 @@ def analyze_capture_menu():
 def injection_readiness_menu():
     print("\n========== INJECTION READINESS ==========")
     session_id = input("Enter saved authorized session ID: ").strip()
-    readiness = assess_injection_readiness(session_id)
+    preparation = prepare_injection_test(session_id)
+    readiness = preparation.get("readiness", {})
+
     if readiness.get("status") != "ASSESSED":
         print("\nAssessment failed:", readiness.get("status"))
-        print("Reason:", readiness.get("reason", "Unavailable"))
+        print("Reason:", preparation.get("reason", "Unavailable"))
         return
-    display_injection_capability_verification(readiness["capability_report"])
+
+    display_injection_capability_verification(
+        readiness["capability_report"]
+    )
     print("\nTarget:", readiness["target"])
     print("Scope:", readiness["scope"])
     print("Hardware:", readiness["hardware_status"])
@@ -229,13 +234,16 @@ def injection_readiness_menu():
     print("Monitor mode:", readiness["monitor_mode"])
     print("Packet injection:", readiness["packet_injection"])
     print("Injection ready:", readiness["injection_ready"])
+    print("Preparation:", preparation["status"])
+    print("Test execution:", preparation["test_execution_status"])
+    print("Packet transmission:", preparation["packet_transmission_status"])
+
     result = save_injection_readiness(session_id, readiness)
     if result.get("status") == "SAVED":
         print("\nAssessment saved.")
         print("Result ID:", result["result_id"])
     else:
         print("\nUnable to save assessment:", result.get("status"))
-    print("Packet transmission: NOT_TESTED")
 
 
 def show_audit_menu():
