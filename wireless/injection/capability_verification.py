@@ -6,6 +6,93 @@ from wireless.chipset_identification import identify_chipset
 from wireless.usb_descriptor_bridge import inspect_connected_usb_devices
 
 
+def build_adapter_inventory(driver_info, usb_report):
+    inventory = []
+
+    for driver in driver_info.get("drivers", []):
+        vendor_id = driver.get("vendor_id", "UNKNOWN")
+        device_id = driver.get("device_id", "UNKNOWN")
+
+        chipset = identify_chipset({
+            "vendor_id": vendor_id,
+            "product_id": device_id
+        })
+
+        hardware_id = "UNKNOWN"
+        try:
+            vendor = str(vendor_id).strip().lower().removeprefix("0x")
+            product = str(device_id).strip().lower().removeprefix("0x")
+            if len(vendor) == 4 and len(product) == 4:
+                int(vendor, 16)
+                int(product, 16)
+                hardware_id = f"{vendor}:{product}"
+        except (TypeError, ValueError):
+            pass
+
+        loaded_driver = driver.get("driver", "UNKNOWN")
+        database_drivers = chipset.get("drivers", [])
+
+        driver_match = any(
+            str(item).split("(", 1)[0].strip().casefold()
+            == str(loaded_driver).strip().casefold()
+            for item in database_drivers
+        ) if isinstance(database_drivers, list) else False
+
+        inventory.append({
+            "source": "SYSTEM_INTERFACE",
+            "interface": driver.get("interface", "UNKNOWN"),
+            "hardware_id": hardware_id,
+            "vendor_id": vendor_id,
+            "device_id": device_id,
+            "device_type": "WIRELESS_INTERFACE",
+            "identity_status": chipset.get("status", "NOT_VERIFIED"),
+            "chipset_identification": chipset,
+            "loaded_driver": loaded_driver,
+            "driver_compatibility": "DATABASE_NAME_MATCH" if driver_match else "NOT_VERIFIED",
+            "monitor_mode": chipset.get("monitor_mode", {"status": "NOT_VERIFIED"}),
+            "packet_injection": chipset.get("packet_injection", {"status": "NOT_VERIFIED"}),
+            "runtime_monitor_mode": "NOT_TESTED",
+            "runtime_packet_injection": "NOT_TESTED"
+        })
+
+    for device in usb_report.get("results", []):
+        if device.get("status") != "SUCCESS":
+            continue
+
+        identifiers = extract_usb_ids(device.get("output", ""))
+        if not identifiers:
+            continue
+
+        chipset = identify_chipset(identifiers)
+        vendor_id = identifiers.get("vendor_id", "UNKNOWN")
+        product_id = identifiers.get("product_id", "UNKNOWN")
+
+        inventory.append({
+            "source": "USB_DESCRIPTOR",
+            "interface": None,
+            "device": device.get("device", "USB_DEVICE"),
+            "hardware_id": f"{vendor_id}:{product_id}",
+            "vendor_id": vendor_id,
+            "device_id": product_id,
+            "device_type": (
+                "POTENTIAL_WIRELESS_ADAPTER"
+                if chipset.get("status") == "IDENTIFIED"
+                else "UNKNOWN_DEVICE"
+            ),
+            "interface_linked": False,
+            "identity_status": chipset.get("status", "NOT_VERIFIED"),
+            "chipset_identification": chipset,
+            "loaded_driver": "UNKNOWN",
+            "driver_compatibility": "NOT_VERIFIED",
+            "monitor_mode": chipset.get("monitor_mode", {"status": "NOT_VERIFIED"}),
+            "packet_injection": chipset.get("packet_injection", {"status": "NOT_VERIFIED"}),
+            "runtime_monitor_mode": "NOT_TESTED",
+            "runtime_packet_injection": "NOT_TESTED"
+        })
+
+    return inventory
+
+
 def collect_injection_capability_verification():
     report = collect_capability_assessment()
     usb_report = inspect_connected_usb_devices()
@@ -65,6 +152,7 @@ def collect_injection_capability_verification():
         "adapter_discovery": interfaces,
         "usb_discovery": usb_report,
         "chipset_identification": chipset_results,
+        "adapter_inventory": build_adapter_inventory(driver_info, usb_report),
         "driver_information": driver_info,
         "monitor_mode": monitor,
         "packet_injection": injection,
