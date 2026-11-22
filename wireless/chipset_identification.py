@@ -33,11 +33,13 @@ def identify_chipset(device):
             "vendor_id": vendor_id or "UNKNOWN",
             "product_id": product_id or "UNKNOWN",
             "chipset": "UNKNOWN",
-            "driver_support": "NOT_VERIFIED"
+            "driver_support": {"status": "NOT_VERIFIED"},
+            "monitor_mode": {"status": "NOT_VERIFIED"},
+            "packet_injection": {"status": "NOT_VERIFIED"},
+            "kernel_compatibility": []
         }
 
     hardware_id = f"{vendor_id}:{product_id}"
-
     database_report = load_hardware_database()
 
     if database_report["status"] != "VALID":
@@ -45,7 +47,6 @@ def identify_chipset(device):
             "status": "DATABASE_UNAVAILABLE",
             "hardware_id": hardware_id,
             "chipset": "UNKNOWN",
-            "driver_support": "NOT_VERIFIED",
             "errors": database_report["errors"]
         }
 
@@ -58,7 +59,16 @@ def identify_chipset(device):
             "product_id": product_id,
             "hardware_id": hardware_id,
             "chipset": "UNKNOWN",
-            "driver_support": "NOT_VERIFIED"
+            "driver_support": {
+                "status": "NOT_VERIFIED"
+            },
+            "monitor_mode": {
+                "status": "NOT_VERIFIED"
+            },
+            "packet_injection": {
+                "status": "NOT_VERIFIED"
+            },
+            "kernel_compatibility": []
         }
 
     return {
@@ -71,7 +81,11 @@ def identify_chipset(device):
         "source": match["source"],
         "verified_on": match["verified_on"],
         "confidence": match["confidence"],
-        "driver_support": "NOT_VERIFIED"
+        "drivers": match["drivers"],
+        "driver_support": match["driver_support"],
+        "monitor_mode": match["monitor_mode"],
+        "packet_injection": match["packet_injection"],
+        "kernel_compatibility": match["kernel_compatibility"]
     }
 
 
@@ -84,13 +98,26 @@ def display_chipset_identification(report):
         print("Invalid identification report.")
         return
 
-    print(f"Status: {report.get('status', 'UNKNOWN')}")
-    print(f"Hardware ID: {report.get('hardware_id', 'UNKNOWN')}")
-    print(f"Manufacturer: {report.get('manufacturer', 'UNKNOWN')}")
-    print(f"Chipset: {report.get('chipset', 'UNKNOWN')}")
-    print(f"Evidence Source: {report.get('source', 'UNKNOWN')}")
-    print(f"Verified On: {report.get('verified_on', 'UNKNOWN')}")
-    print(f"Confidence: {report.get('confidence', 'UNKNOWN')}")
-    print(f"Driver Support: {report.get('driver_support', 'NOT_VERIFIED')}")
+    print("Status:", report.get("status", "UNKNOWN"))
+    print("Hardware ID:", report.get("hardware_id", "UNKNOWN"))
+    print("Manufacturer:", report.get("manufacturer", "UNKNOWN"))
+    print("Chipset:", report.get("chipset", "UNKNOWN"))
 
+    print("\n[DRIVER SUPPORT]")
+    print("Drivers:", report.get("drivers", []))
+    print("Status:", report.get("driver_support", {}).get("status", "NOT_VERIFIED"))
+
+    print("\n[MONITOR MODE]")
+    print("Status:", report.get("monitor_mode", {}).get("status", "NOT_VERIFIED"))
+
+    print("\n[PACKET INJECTION]")
+    print("Status:", report.get("packet_injection", {}).get("status", "NOT_VERIFIED"))
+
+    print("\n[KERNEL COMPATIBILITY]")
+    print("Versions:", report.get("kernel_compatibility", []))
+
+    print("\n[DATABASE EVIDENCE]")
+    print("Source:", report.get("source", "UNKNOWN"))
+    print("Verified:", report.get("verified_on", "UNKNOWN"))
+    print("Confidence:", report.get("confidence", "UNKNOWN"))
     print("================================")
