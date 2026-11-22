@@ -1,26 +1,16 @@
+import os
 import platform
 import shutil
 import subprocess
 
 
 def check_root():
-    if not shutil.which("su"):
+    if not hasattr(os, "geteuid"):
         return "UNAVAILABLE"
 
     try:
-        result = subprocess.run(
-            ["su", "-c", "id"],
-            capture_output=True,
-            text=True,
-            timeout=3
-        )
-
-        if result.returncode == 0 and "uid=0" in result.stdout:
-            return "AVAILABLE"
-
-        return "RESTRICTED"
-
-    except Exception:
+        return "AVAILABLE" if os.geteuid() == 0 else "RESTRICTED"
+    except OSError:
         return "RESTRICTED"
 
 
