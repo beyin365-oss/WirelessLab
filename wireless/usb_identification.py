@@ -51,7 +51,11 @@ def identify_usb_device(device):
         "product_id": identifiers["product_id"] or "UNKNOWN",
         "manufacturer": device.get("manufacturer", "UNKNOWN"),
         "product": device.get("product", "UNKNOWN"),
-        "device_type": "UNCLASSIFIED",
+        "device_type": (
+            "POTENTIAL_WIRELESS_ADAPTER"
+            if chipset_report.get("status") == "IDENTIFIED"
+            else "UNKNOWN_DEVICE"
+        ),
         "wireless_adapter": "NOT VERIFIED",
         "chipset": chipset_report.get("chipset", "UNKNOWN"),
         "driver_support": chipset_report.get(
