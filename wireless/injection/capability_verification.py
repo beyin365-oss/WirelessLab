@@ -4,6 +4,11 @@ from wireless.usb_descriptor_parser import extract_usb_ids
 from wireless.capability_assessment import collect_capability_assessment
 from wireless.chipset_identification import identify_chipset
 from wireless.usb_descriptor_bridge import inspect_connected_usb_devices
+from wireless.injection.adapter_capabilities import (
+    assess_driver_compatibility,
+    assess_monitor_mode,
+    assess_packet_injection
+)
 
 
 def build_adapter_inventory(driver_info, usb_report):
@@ -32,11 +37,15 @@ def build_adapter_inventory(driver_info, usb_report):
         loaded_driver = driver.get("driver", "UNKNOWN")
         database_drivers = chipset.get("drivers", [])
 
-        driver_match = any(
-            str(item).split("(", 1)[0].strip().casefold()
-            == str(loaded_driver).strip().casefold()
-            for item in database_drivers
-        ) if isinstance(database_drivers, list) else False
+        driver_assessment = assess_driver_compatibility(
+            loaded_driver, chipset
+        )
+        monitor_assessment = assess_monitor_mode(
+            driver.get("interface", "")
+        )
+        injection_assessment = assess_packet_injection(
+            loaded_driver, chipset
+        )
 
         inventory.append({
             "source": "SYSTEM_INTERFACE",
@@ -48,9 +57,9 @@ def build_adapter_inventory(driver_info, usb_report):
             "identity_status": chipset.get("status", "NOT_VERIFIED"),
             "chipset_identification": chipset,
             "loaded_driver": loaded_driver,
-            "driver_compatibility": "DATABASE_NAME_MATCH" if driver_match else "NOT_VERIFIED",
-            "monitor_mode": chipset.get("monitor_mode", {"status": "NOT_VERIFIED"}),
-            "packet_injection": chipset.get("packet_injection", {"status": "NOT_VERIFIED"}),
+            "driver_compatibility": driver_assessment,
+            "monitor_mode": monitor_assessment,
+            "packet_injection": injection_assessment,
             "runtime_monitor_mode": "NOT_TESTED",
             "runtime_packet_injection": "NOT_TESTED"
         })
@@ -84,8 +93,8 @@ def build_adapter_inventory(driver_info, usb_report):
             "chipset_identification": chipset,
             "loaded_driver": "UNKNOWN",
             "driver_compatibility": "NOT_VERIFIED",
-            "monitor_mode": chipset.get("monitor_mode", {"status": "NOT_VERIFIED"}),
-            "packet_injection": chipset.get("packet_injection", {"status": "NOT_VERIFIED"}),
+            "monitor_mode": {"status": "NOT_VERIFIED", "reason": "USB device is not linked to a wireless interface."},
+            "packet_injection": {"status": "NOT_VERIFIED", "reason": "USB device is not linked to a wireless interface."},
             "runtime_monitor_mode": "NOT_TESTED",
             "runtime_packet_injection": "NOT_TESTED"
         })
