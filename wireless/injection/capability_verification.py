@@ -1,105 +1,112 @@
 import platform
-from wireless.usb_descriptor_parser import extract_usb_ids
+from datetime import date
 
+from wireless.usb_descriptor_parser import extract_usb_ids
 from wireless.capability_assessment import collect_capability_assessment
 from wireless.chipset_identification import identify_chipset
 from wireless.usb_descriptor_bridge import inspect_connected_usb_devices
-from wireless.injection.adapter_capabilities import (
-    assess_driver_compatibility,
-    assess_monitor_mode,
-    assess_packet_injection
-)
+from wireless.evidence_manager import create_evidence
 
 
 def build_adapter_inventory(driver_info, usb_report):
-    inventory = []
+    from wireless.adapter_inventory import build_adapter_inventory as build
+    return build(driver_info, usb_report)
 
-    for driver in driver_info.get("drivers", []):
-        vendor_id = driver.get("vendor_id", "UNKNOWN")
-        device_id = driver.get("device_id", "UNKNOWN")
 
-        chipset = identify_chipset({
-            "vendor_id": vendor_id,
-            "product_id": device_id
-        })
+def build_adapter_evidence(adapter):
+    if not isinstance(adapter, dict):
+        return []
 
-        hardware_id = "UNKNOWN"
-        try:
-            vendor = str(vendor_id).strip().lower().removeprefix("0x")
-            product = str(device_id).strip().lower().removeprefix("0x")
-            if len(vendor) == 4 and len(product) == 4:
-                int(vendor, 16)
-                int(product, 16)
-                hardware_id = f"{vendor}:{product}"
-        except (TypeError, ValueError):
-            pass
+    evidence = []
+    today = date.today().isoformat()
 
-        loaded_driver = driver.get("driver", "UNKNOWN")
-        database_drivers = chipset.get("drivers", [])
+    chipset = adapter.get("chipset_identification", {})
+    if not isinstance(chipset, dict):
+        chipset = {}
 
-        driver_assessment = assess_driver_compatibility(
-            loaded_driver, chipset
-        )
-        monitor_assessment = assess_monitor_mode(
-            driver.get("interface", "")
-        )
-        injection_assessment = assess_packet_injection(
-            loaded_driver, chipset
-        )
+    driver = adapter.get("driver_compatibility", {})
+    if not isinstance(driver, dict):
+        driver = {}
 
-        inventory.append({
-            "source": "SYSTEM_INTERFACE",
-            "interface": driver.get("interface", "UNKNOWN"),
-            "hardware_id": hardware_id,
-            "vendor_id": vendor_id,
-            "device_id": device_id,
-            "device_type": "WIRELESS_INTERFACE",
-            "identity_status": chipset.get("status", "NOT_VERIFIED"),
-            "chipset_identification": chipset,
-            "loaded_driver": loaded_driver,
-            "driver_compatibility": driver_assessment,
-            "monitor_mode": monitor_assessment,
-            "packet_injection": injection_assessment,
-            "runtime_monitor_mode": "NOT_TESTED",
-            "runtime_packet_injection": "NOT_TESTED"
-        })
+    monitor = adapter.get("monitor_mode", {})
+    if not isinstance(monitor, dict):
+        monitor = {}
 
-    for device in usb_report.get("results", []):
-        if device.get("status") != "SUCCESS":
-            continue
+    runtime_monitor = adapter.get(
+        "monitor_mode_runtime_observation", {}
+    )
+    if not isinstance(runtime_monitor, dict):
+        runtime_monitor = {}
 
-        identifiers = extract_usb_ids(device.get("output", ""))
-        if not identifiers:
-            continue
+    evidence.append(create_evidence(
+        "chipset_identification",
+        status="NOT_VERIFIED",
+        source="Chipset database identification",
+        details=(
+            "Database identification is not independent "
+            "physical hardware verification."
+        ),
+    ))
 
-        chipset = identify_chipset(identifiers)
-        vendor_id = identifiers.get("vendor_id", "UNKNOWN")
-        product_id = identifiers.get("product_id", "UNKNOWN")
+    evidence.append(create_evidence(
+        "driver_compatibility",
+        status="NOT_VERIFIED",
+        source="Driver name assessment",
+        details=driver.get(
+            "reason",
+            "Driver compatibility has not been verified at runtime."
+        ),
+    ))
 
-        inventory.append({
-            "source": "USB_DESCRIPTOR",
-            "interface": None,
-            "device": device.get("device", "USB_DEVICE"),
-            "hardware_id": f"{vendor_id}:{product_id}",
-            "vendor_id": vendor_id,
-            "device_id": product_id,
-            "device_type": (
-                "POTENTIAL_WIRELESS_ADAPTER"
-                if chipset.get("status") == "IDENTIFIED"
-                else "UNKNOWN_DEVICE"
-            ),
-            "interface_linked": False,
-            "identity_status": chipset.get("status", "NOT_VERIFIED"),
-            "chipset_identification": chipset,
-            "loaded_driver": "UNKNOWN",
-            "driver_compatibility": "NOT_VERIFIED",
-            "monitor_mode": {"status": "NOT_VERIFIED", "reason": "USB device is not linked to a wireless interface."},
-            "packet_injection": {"status": "NOT_VERIFIED", "reason": "USB device is not linked to a wireless interface."},
-            "runtime_monitor_mode": "NOT_TESTED",
-            "runtime_packet_injection": "NOT_TESTED"
-        })
+    evidence.append(create_evidence(
+        "monitor_mode_support",
+        status="NOT_VERIFIED",
+        source="Driver-reported capability assessment",
+        details=monitor.get(
+            "reason",
+            "Advertised monitor-mode support is not runtime verification."
+        ),
+    ))
 
-    return inventory
+    expected_interface = adapter.get("interface")
+    observed = (
+        adapter.get("source") == "SYSTEM_INTERFACE"
+        and isinstance(expected_interface, str)
+        and bool(expected_interface.strip())
+        and expected_interface.strip().lower() != "unknown"
+        and runtime_monitor.get("runtime_status") == "VERIFIED"
+        and runtime_monitor.get("interface") == expected_interface
+        and runtime_monitor.get("observed_type") == "monitor"
+        and runtime_monitor.get("evidence_source")
+        == "iw dev interface info"
+    )
+
+    evidence.append(create_evidence(
+        "current_monitor_mode_state",
+        status="VERIFIED" if observed else "NOT_VERIFIED",
+        source=(
+            runtime_monitor.get("evidence_source", "UNKNOWN")
+            if observed else "UNKNOWN"
+        ),
+        verified_on=today if observed else "UNKNOWN",
+        confidence="HIGH" if observed else "LOW",
+        details=runtime_monitor.get(
+            "reason",
+            "Current monitor-mode state has not been verified."
+        ),
+    ))
+
+    evidence.append(create_evidence(
+        "packet_injection",
+        status="NOT_VERIFIED",
+        source="UNKNOWN",
+        details=(
+            "No controlled hardware packet-injection test "
+            "has been performed."
+        ),
+    ))
+
+    return evidence
 
 
 def collect_injection_capability_verification():
@@ -116,22 +123,30 @@ def collect_injection_capability_verification():
     chipset_results = []
 
     for driver in drivers:
+        if not isinstance(driver, dict):
+            continue
+
         chipset = identify_chipset({
             "vendor_id": driver.get("vendor_id"),
-            "product_id": driver.get("device_id")
+            "product_id": driver.get("device_id"),
         })
 
         chipset_results.append({
             "source": "SYSTEM_INTERFACE",
             "interface": driver.get("interface", "UNKNOWN"),
-            "identification": chipset
+            "identification": chipset,
         })
 
     for device in usb_report.get("results", []):
+        if not isinstance(device, dict):
+            continue
+
         if device.get("status") != "SUCCESS":
             continue
 
-        identifiers = extract_usb_ids(device.get("output", ""))
+        identifiers = extract_usb_ids(
+            device.get("output", "")
+        )
 
         if not identifiers:
             continue
@@ -141,18 +156,30 @@ def collect_injection_capability_verification():
         chipset_results.append({
             "source": "USB_DESCRIPTOR",
             "interface": "USB_DEVICE",
-            "identification": chipset
+            "identification": chipset,
+        })
+
+    inventory = build_adapter_inventory(
+        driver_info, usb_report
+    )
+
+    adapter_evidence = []
+
+    for adapter in inventory:
+        monitor_assessment = adapter.get("monitor_mode_assessment", {})
+        if not isinstance(monitor_assessment, dict):
+            monitor_assessment = {}
+
+        adapter_evidence.append({
+            "source": adapter.get("source", "UNKNOWN"),
+            "interface": adapter.get("interface"),
+            "hardware_id": adapter.get("hardware_id", "UNKNOWN"),
+            "monitor_mode_assessment": monitor_assessment,
+            "evidence": build_adapter_evidence(adapter),
         })
 
     monitor = report.get("monitor_mode", {})
     injection = report.get("packet_injection", {})
-
-    prerequisites_verified = (
-        bool(drivers)
-        and all(d.get("status") == "AVAILABLE" for d in drivers)
-        and monitor.get("status") == "VERIFIED"
-        and injection.get("status") == "VERIFIED"
-    )
 
     return {
         "status": "ASSESSED",
@@ -161,12 +188,18 @@ def collect_injection_capability_verification():
         "adapter_discovery": interfaces,
         "usb_discovery": usb_report,
         "chipset_identification": chipset_results,
-        "adapter_inventory": build_adapter_inventory(driver_info, usb_report),
+        "adapter_inventory": inventory,
+        "adapter_evidence": adapter_evidence,
         "driver_information": driver_info,
         "monitor_mode": monitor,
         "packet_injection": injection,
-        "injection_ready": prerequisites_verified,
-        "transmission_test": "NOT_TESTED"
+        "injection_ready": False,
+        "readiness_status": "NOT_EVALUATED",
+        "readiness_reason": (
+            "Authorization and runtime verification must be "
+            "evaluated by the readiness gate."
+        ),
+        "transmission_test": "NOT_TESTED",
     }
 
 
@@ -174,7 +207,6 @@ def display_injection_capability_verification(report):
     print("\n========== WIRELESSLAB ==========")
     print("UNIFIED INJECTION CAPABILITY ASSESSMENT")
     print("================================")
-
     print("Platform:", report.get("platform"))
     print("System Release:", report.get("kernel"))
 
@@ -192,6 +224,27 @@ def display_injection_capability_verification(report):
         print("Status:", identification.get("status"))
         print("Chipset:", identification.get("chipset", "UNKNOWN"))
 
+    print("\n[ADAPTER EVIDENCE]")
+    for adapter in report.get("adapter_evidence", []):
+        print("Interface:", adapter.get("interface"))
+
+        assessment = adapter.get("monitor_mode_assessment", {})
+        print(
+            "Monitor assessment:",
+            assessment.get("status", "NOT_ASSESSED"),
+        )
+        print(
+            "Monitor assessment reason:",
+            assessment.get("reason", "Not provided"),
+        )
+
+        for item in adapter["evidence"]:
+            print(
+                item["capability"],
+                ":", item["status"],
+                "| Source:", item["source"],
+            )
+
     print("\n[DRIVER INFORMATION]")
     print("Status:", report["driver_information"].get("status"))
 
@@ -204,6 +257,6 @@ def display_injection_capability_verification(report):
     print("Reason:", report["packet_injection"].get("reason", "Not provided"))
 
     print("\n[FINAL RESULT]")
-    print("Injection ready:", report["injection_ready"])
+    print("Readiness status:", report["readiness_status"])
     print("Transmission test:", report["transmission_test"])
     print("================================")

@@ -44,18 +44,29 @@ def correlate_wireless_interface(interface_name):
 
     device_path = SYS_NET / interface_name / "device"
 
-    if not device_path.exists():
+    try:
+        if not device_path.exists():
+            return {
+                "interface": interface_name,
+                "status": "NOT_VERIFIED"
+            }
+
+        result = find_usb_parent(device_path)
+
         return {
             "interface": interface_name,
-            "status": "NOT_VERIFIED"
+            **result
         }
 
-    result = find_usb_parent(device_path)
-
-    return {
-        "interface": interface_name,
-        **result
-    }
+    except (OSError, RuntimeError):
+        return {
+            "interface": interface_name,
+            "status": "NOT_VERIFIED",
+            "usb_device": "UNKNOWN",
+            "usb_path": "UNKNOWN",
+            "vendor_id": "UNKNOWN",
+            "product_id": "UNKNOWN"
+        }
 
 
 def correlate_all_wireless_interfaces(interface_names):

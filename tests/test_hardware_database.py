@@ -122,5 +122,69 @@ class ChipsetIdentificationTests(unittest.TestCase):
         )
 
 
+
+    def test_known_chipset_has_verified_identification_evidence(self):
+        with patch(
+            "wireless.chipset_identification.load_hardware_database"
+        ) as loader:
+            loader.return_value = {
+                "status": "VALID",
+                "database": {"0bda:8812": VALID_RECORD},
+                "errors": []
+            }
+
+            result = identify_chipset({
+                "vendor_id": "0bda",
+                "product_id": "8812"
+            })
+
+        evidence = result["chipset_evidence"]
+        self.assertEqual(evidence["capability"], "chipset_identification")
+        self.assertEqual(evidence["status"], "VERIFIED")
+        self.assertEqual(evidence["source"], "Test evidence")
+
+    def test_unknown_chipset_has_unverified_evidence(self):
+        with patch(
+            "wireless.chipset_identification.load_hardware_database"
+        ) as loader:
+            loader.return_value = {
+                "status": "VALID",
+                "database": {},
+                "errors": []
+            }
+
+            result = identify_chipset({
+                "vendor_id": "0cf3",
+                "product_id": "9271"
+            })
+
+        self.assertEqual(
+            result["chipset_evidence"]["status"],
+            "NOT_VERIFIED"
+        )
+
+    def test_future_database_date_cannot_verify_chipset(self):
+        record = dict(VALID_RECORD)
+        record["verified_on"] = "2099-01-01"
+
+        with patch(
+            "wireless.chipset_identification.load_hardware_database"
+        ) as loader:
+            loader.return_value = {
+                "status": "VALID",
+                "database": {"0bda:8812": record},
+                "errors": []
+            }
+
+            result = identify_chipset({
+                "vendor_id": "0bda",
+                "product_id": "8812"
+            })
+
+        self.assertEqual(
+            result["chipset_evidence"]["status"],
+            "NOT_VERIFIED"
+        )
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 from auditing.session_manager import load_audit_session
+from auditing.authorization import validate_authorization
 from wireless.injection.capability_verification import (
     collect_injection_capability_verification
 )
@@ -15,8 +16,17 @@ def assess_injection_readiness(session_id):
 
     session = session_result.get("session", {})
 
-    if session.get("authorization_confirmed") is not True:
-        return {"status": "AUTHORIZATION_REQUIRED"}
+    authorization = validate_authorization(
+        session,
+        required_test="CONTROLLED_INJECTION_VERIFICATION",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        return {
+            "status": "AUTHORIZATION_REQUIRED",
+            "reason": authorization.get("reason"),
+            "authorization_status": authorization.get("status"),
+        }
 
     target = session.get("target")
     scope = session.get("scope")
@@ -29,6 +39,41 @@ def assess_injection_readiness(session_id):
 
     capabilities = collect_injection_capability_verification()
     inventory = capabilities.get("adapter_inventory", [])
+
+    if not isinstance(inventory, list):
+        inventory = []
+
+    identified_adapters = []
+
+    for adapter in inventory:
+        if not isinstance(adapter, dict):
+            continue
+
+        interface = adapter.get("interface")
+        hardware_id = adapter.get("hardware_id")
+
+        if adapter.get("source") != "SYSTEM_INTERFACE":
+            continue
+
+        if adapter.get("device_type") != "WIRELESS_INTERFACE":
+            continue
+
+        if adapter.get("identity_status") != "IDENTIFIED":
+            continue
+
+        if not isinstance(interface, str) or not interface.strip():
+            continue
+
+        if interface.strip() == "UNKNOWN":
+            continue
+
+        if not isinstance(hardware_id, str) or not hardware_id.strip():
+            continue
+
+        if hardware_id.strip() == "UNKNOWN":
+            continue
+
+        identified_adapters.append(adapter)
 
     eligible_adapters = []
 
@@ -45,17 +90,54 @@ def assess_injection_readiness(session_id):
         if adapter.get("identity_status") != "IDENTIFIED":
             continue
 
-        if not adapter.get("interface") or adapter.get("interface") == "UNKNOWN":
+        interface = adapter.get("interface")
+        hardware_id = adapter.get("hardware_id")
+
+        if not isinstance(interface, str) or not interface.strip():
             continue
 
-        if not adapter.get("hardware_id") or adapter.get("hardware_id") == "UNKNOWN":
+        if interface.strip() == "UNKNOWN":
+            continue
+
+        if not isinstance(hardware_id, str) or not hardware_id.strip():
+            continue
+
+        if hardware_id.strip() == "UNKNOWN":
             continue
 
         driver = adapter.get("driver_compatibility", {})
         monitor = adapter.get("monitor_mode", {})
         injection = adapter.get("packet_injection", {})
+        observation = adapter.get("monitor_mode_runtime_observation", {})
+        assessment = adapter.get("monitor_mode_assessment", {})
 
-        if not all(isinstance(item, dict) for item in (driver, monitor, injection)):
+        if not all(isinstance(item, dict) for item in (
+            driver, monitor, injection, observation, assessment
+        )):
+            continue
+
+        if observation.get("source") != "SYSTEM_INTERFACE":
+            continue
+
+        if observation.get("runtime_status") != "VERIFIED":
+            continue
+
+        if observation.get("interface") != interface:
+            continue
+
+        if observation.get("observed_type") != "monitor":
+            continue
+
+        if observation.get("evidence_source") != "iw dev interface info":
+            continue
+
+        if assessment.get("status") != "CURRENTLY_ACTIVE":
+            continue
+
+        if assessment.get("runtime_status") != "VERIFIED":
+            continue
+
+        if assessment.get("interface") != interface:
             continue
 
         if driver.get("status") != "VERIFIED":
@@ -93,7 +175,7 @@ def assess_injection_readiness(session_id):
         "scope": scope.strip(),
         "authorization_confirmed": True,
         "hardware_status": (
-            "IDENTIFIED" if inventory else "NOT_VERIFIED"
+            "IDENTIFIED" if identified_adapters else "NOT_VERIFIED"
         ),
         "driver_status": (
             "VERIFIED" if injection_ready else "NOT_VERIFIED"

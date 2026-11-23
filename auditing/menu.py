@@ -8,10 +8,62 @@ from wireless.frame_analyzer import analyze_wireless_capture
 
 
 def create_session_menu():
-    print("\n========== CREATE AUDIT SESSION ==========")
+    print("\\n========== CREATE AUDIT SESSION ==========")
 
     target = input("Authorized target name: ").strip()
     scope = input("Authorized testing scope: ").strip()
+
+    print("\\nAuthorization types:")
+    print("1. OWNER")
+    print("2. ADMINISTRATOR")
+    print("3. EXPLICIT_PERMISSION")
+
+    auth_choice = input("Select authorization type: ").strip()
+
+    auth_types = {
+        "1": "OWNER",
+        "2": "ADMINISTRATOR",
+        "3": "EXPLICIT_PERMISSION",
+    }
+
+    authorization_type = auth_types.get(auth_choice)
+
+    if not authorization_type:
+        print("Invalid authorization type.")
+        return
+
+    print("\\nAvailable tests:")
+    print("1. PASSIVE_DIAGNOSTICS")
+    print("2. MONITOR_MODE_VERIFICATION")
+    print("3. CONTROLLED_INJECTION_VERIFICATION")
+    print("4. OFFLINE_CAPTURE_ANALYSIS")
+    print("5. PASSWORD_SECURITY_AUDIT")
+
+    selected = input(
+        "Enter permitted test numbers separated by commas: "
+    ).strip()
+
+    test_options = {
+        "1": "PASSIVE_DIAGNOSTICS",
+        "2": "MONITOR_MODE_VERIFICATION",
+        "3": "CONTROLLED_INJECTION_VERIFICATION",
+        "4": "OFFLINE_CAPTURE_ANALYSIS",
+        "5": "PASSWORD_SECURITY_AUDIT",
+    }
+
+    try:
+        permitted_tests = [
+            test_options[item.strip()]
+            for item in selected.split(",")
+        ]
+    except KeyError:
+        print("Invalid test selection.")
+        return
+
+    expires_at = input(
+        "Authorization expiry (ISO 8601 with timezone, "
+        "e.g. 2027-01-01T00:00:00+00:00): "
+    ).strip()
 
     confirmation = input(
         "Do you have permission to test this target? Type YES: "
@@ -20,20 +72,25 @@ def create_session_menu():
     session = create_audit_session(
         target,
         scope,
-        confirmation == "YES"
+        confirmation == "YES",
+        authorization_type=authorization_type,
+        permitted_tests=permitted_tests,
+        expires_at=expires_at,
     )
 
     if session.get("status") != "PLANNED":
-        print("\nSession creation failed:", session.get("status"))
+        print("\\nSession creation failed:", session.get("status"))
+        print(session.get("reason", ""))
         return
 
     result = save_audit_session(session)
 
     if result.get("status") == "SAVED":
-        print("\nAudit session created successfully.")
+        print("\\nAudit session created successfully.")
         print("Session ID:", session["session_id"])
     else:
-        print("\nSession could not be saved:", result.get("status"))
+        print("\\nSession could not be saved:", result.get("status"))
+        print(result.get("reason", ""))
 
 
 def list_sessions_menu():

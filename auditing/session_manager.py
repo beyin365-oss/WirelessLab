@@ -1,10 +1,23 @@
 import json
-from pathlib import Path
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 
+from auditing.authorization import (
+    validate_authorization,
+    AUTHORIZATION_TYPES,
+    PERMITTED_TESTS,
+)
 
-def create_audit_session(target, scope, authorization_confirmed):
+
+def create_audit_session(
+    target,
+    scope,
+    authorization_confirmed,
+    authorization_type=None,
+    permitted_tests=None,
+    expires_at=None,
+):
     if not isinstance(target, str) or not target.strip():
         return {"status": "INVALID_TARGET"}
 
@@ -14,14 +27,41 @@ def create_audit_session(target, scope, authorization_confirmed):
     if authorization_confirmed is not True:
         return {"status": "AUTHORIZATION_REQUIRED"}
 
-    return {
+    if authorization_type not in AUTHORIZATION_TYPES:
+        return {"status": "INVALID_AUTHORIZATION_TYPE"}
+
+    if not isinstance(permitted_tests, list) or not permitted_tests:
+        return {"status": "INVALID_PERMITTED_TESTS"}
+
+    if any(test not in PERMITTED_TESTS for test in permitted_tests):
+        return {"status": "INVALID_PERMITTED_TESTS"}
+
+    session = {
         "session_id": str(uuid.uuid4()),
         "target": target.strip(),
         "scope": scope.strip(),
         "authorization_confirmed": True,
+        "authorization": {
+            "type": authorization_type,
+            "target": target.strip(),
+            "scope": scope.strip(),
+            "permitted_tests": permitted_tests,
+            "confirmed": True,
+            "expires_at": expires_at,
+        },
         "status": "PLANNED",
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
+
+    authorization = validate_authorization(session)
+
+    if authorization.get("status") != "AUTHORIZED":
+        return {
+            "status": "INVALID_AUTHORIZATION",
+            "reason": authorization.get("reason"),
+        }
+
+    return session
 
 
 def save_audit_session(session):
@@ -33,19 +73,27 @@ def save_audit_session(session):
         "target",
         "scope",
         "authorization_confirmed",
+        "authorization",
         "status",
-        "created_at"
+        "created_at",
     )
 
     if not all(field in session for field in required_fields):
         return {"status": "INCOMPLETE_SESSION"}
 
-    if session["authorization_confirmed"] is not True:
-        return {"status": "AUTHORIZATION_REQUIRED"}
+    authorization = validate_authorization(session)
+
+    if authorization.get("status") != "AUTHORIZED":
+        return {
+            "status": "AUTHORIZATION_INVALID",
+            "reason": authorization.get("reason"),
+        }
 
     session_id = session["session_id"]
 
-    if not isinstance(session_id, str) or not session_id.strip():
+    try:
+        session_id = str(uuid.UUID(session_id))
+    except (ValueError, TypeError, AttributeError):
         return {"status": "INVALID_SESSION_ID"}
 
     project_directory = Path(__file__).resolve().parent.parent
@@ -62,7 +110,7 @@ def save_audit_session(session):
 
     return {
         "status": "SAVED",
-        "path": str(session_path)
+        "path": str(session_path),
     }
 
 
@@ -96,7 +144,7 @@ def load_audit_session(session_id):
 
     return {
         "status": "LOADED",
-        "session": session
+        "session": session,
     }
 
 
@@ -108,7 +156,7 @@ def list_audit_sessions():
         return {
             "status": "AVAILABLE",
             "count": 0,
-            "sessions": []
+            "sessions": [],
         }
 
     sessions = []
@@ -122,5 +170,5 @@ def list_audit_sessions():
     return {
         "status": "AVAILABLE",
         "count": len(sessions),
-        "sessions": sessions
+        "sessions": sessions,
     }
