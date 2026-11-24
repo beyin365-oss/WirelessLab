@@ -86,6 +86,7 @@ def record_audit_result(session_id, assessment_type, findings, metadata=None):
         "PASSWORD_SECURITY_AUDIT": "PASSWORD_SECURITY_AUDIT",
         "ROUTER_CONFIGURATION_AUDIT": "ROUTER_CONFIGURATION_AUDIT",
         "SAVED_CREDENTIAL_RECOVERY": "SAVED_CREDENTIAL_RECOVERY",
+        "LIVE_PASSIVE_HANDSHAKE_MONITORING": "LIVE_PASSIVE_HANDSHAKE_MONITORING",
     }
 
     normalized_type = assessment_type.strip()

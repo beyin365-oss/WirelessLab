@@ -10,6 +10,8 @@ from wireless.frame_analyzer import analyze_wireless_capture
 from wireless.password_assessment import assess_password_strength
 from wireless.router_auditor import audit_router_config
 from wireless.credential_recovery import recover_from_export, assess_credential_environment
+from auditing.dashboard import display_audit_dashboard
+from wireless.live_handshake_monitor import monitor_live_handshakes
 
 
 def create_session_menu():
@@ -45,6 +47,7 @@ def create_session_menu():
     print("5. PASSWORD_SECURITY_AUDIT")
     print("6. ROUTER_CONFIGURATION_AUDIT")
     print("7. SAVED_CREDENTIAL_RECOVERY")
+    print("8. LIVE_PASSIVE_HANDSHAKE_MONITORING")
 
     selected = input(
         "Enter permitted test numbers separated by commas: "
@@ -58,6 +61,7 @@ def create_session_menu():
         "5": "PASSWORD_SECURITY_AUDIT",
         "6": "ROUTER_CONFIGURATION_AUDIT",
         "7": "SAVED_CREDENTIAL_RECOVERY",
+        "8": "LIVE_PASSIVE_HANDSHAKE_MONITORING",
     }
 
     try:
@@ -604,6 +608,36 @@ def injection_readiness_menu():
         print("\nUnable to save assessment:", result.get("status"))
 
 
+def export_unified_audit_report_menu():
+    """Export a metadata-safe report for a selected audit session."""
+
+    print("\n========== UNIFIED REPORT EXPORT ==========")
+
+    session_id = input("Enter audit session ID: ").strip()
+
+    if not session_id:
+        print("No session ID supplied.")
+        return {"status": "CANCELLED"}
+
+    from auditing.reporting import export_unified_audit_report
+
+    result = export_unified_audit_report(session_id)
+
+    if result.get("status") == "EXPORTED":
+        print("\nReport exported successfully.")
+        print("Path:", result["path"])
+        print("Assessments:", result["assessment_count"])
+        print("Findings:", result["finding_count"])
+    else:
+        print("\nExport status:", result.get("status"))
+        if result.get("reason"):
+            print("Reason:", result["reason"])
+        if result.get("path"):
+            print("Existing path:", result["path"])
+
+    return result
+
+
 def show_audit_menu():
     while True:
         print("\n========== WIRELESSLAB AUDITING ==========")
@@ -617,7 +651,10 @@ def show_audit_menu():
         print("8. Password Security Assessment")
         print("9. Router Configuration Audit")
         print("10. Saved Credential Recovery")
-        print("11. Return to Main Menu")
+        print("11. Unified Audit Dashboard")
+        print("12. Live Passive Handshake Monitoring")
+        print("13. Export Unified Audit Report")
+        print("14. Return to Main Menu")
         choice = input("\nSelect an option: ").strip()
         if choice == "1":
             create_session_menu()
@@ -640,6 +677,127 @@ def show_audit_menu():
         elif choice == "10":
             saved_credential_recovery_menu()
         elif choice == "11":
+            display_audit_dashboard()
+        elif choice == "12":
+            live_passive_handshake_monitor_menu()
+        elif choice == "13":
+            export_unified_audit_report_menu()
+        elif choice == "14":
             break
         else:
             print("\nInvalid option. Please try again.")
+
+
+def live_passive_handshake_monitor_menu():
+    print("\n========== LIVE PASSIVE HANDSHAKE MONITOR ==========")
+
+    session_id = input("Enter authorized audit session ID: ").strip()
+
+    session_result = load_audit_session(session_id)
+
+    if session_result.get("status") != "LOADED":
+        print("Session unavailable.")
+        return
+
+    session = session_result["session"]
+
+    authorization = validate_authorization(
+        session,
+        required_test="LIVE_PASSIVE_HANDSHAKE_MONITORING",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        print("\nMonitoring blocked.")
+        print("Status:", authorization.get("status"))
+        print("Reason:", authorization.get("reason"))
+        return
+
+    interface = input(
+        "Existing monitor-mode wireless interface: "
+    ).strip()
+
+    duration_text = input(
+        "Observation duration in seconds (1-300, default 30): "
+    ).strip()
+
+    duration = 30 if not duration_text else (
+        int(duration_text) if duration_text.isdigit() else 0
+    )
+
+    result = monitor_live_handshakes(interface, duration)
+
+    findings = [{
+        "category": "LIVE_EAPOL_MONITOR_SUMMARY",
+        "observation": (
+            "Live passive EAPOL metadata observation completed."
+        ),
+        "severity": "INFO",
+        "status": result.get("status"),
+        "interface": interface,
+        "duration_seconds": duration,
+        "total_eapol_key_frames": result.get(
+            "total_eapol_key_frames", 0
+        ),
+        "unassociated_frames": result.get(
+            "unassociated_frames", 0
+        ),
+        "unclassified_frames": result.get(
+            "unclassified_frames", 0
+        ),
+        "raw_payload_stored": False,
+        "sensitive_key_material_stored": False,
+    }]
+
+    for network in result.get("networks", []):
+        findings.append({
+            "category": "LIVE_EAPOL_NETWORK_OBSERVATION",
+            "bssid": network["bssid"],
+            "message_counts": network["message_counts"],
+            "message_types_observed": network[
+                "message_types_observed"
+            ],
+            "message_types_missing": network[
+                "message_types_missing"
+            ],
+            "assessment": network["assessment"],
+            "raw_payload_stored": False,
+            "sensitive_key_material_stored": False,
+        })
+
+    saved = record_audit_result(
+        session_id,
+        "LIVE_PASSIVE_HANDSHAKE_MONITORING",
+        findings,
+        metadata={
+            "interface": interface,
+            "duration_seconds": duration,
+            "monitor_status": result.get("status"),
+            "raw_payload_stored": False,
+            "sensitive_key_material_stored": False,
+        },
+    )
+
+    print("\nMonitoring status:", result.get("status"))
+
+    if result.get("reason"):
+        print("Reason:", result["reason"])
+
+    print(
+        "EAPOL-Key frames:",
+        result.get("total_eapol_key_frames", 0),
+    )
+
+    for network in result.get("networks", []):
+        print("\nBSSID:", network["bssid"])
+        print("Message counts:", network["message_counts"])
+        print("Observed:", network["message_types_observed"])
+        print("Missing:", network["message_types_missing"])
+        print("Assessment:", network["assessment"])
+
+    if saved.get("status") == "SAVED":
+        print("\nAssessment saved.")
+        print("Result ID:", saved["result_id"])
+    else:
+        print("\nAssessment could not be saved:", saved.get("status"))
+
+    print("\nRaw authentication payloads were not stored.")
