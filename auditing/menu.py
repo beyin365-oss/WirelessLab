@@ -1,10 +1,15 @@
+import getpass
 from wireless.injection.engine import prepare_injection_test
 from wireless.injection.results import save_injection_readiness
 from wireless.injection.capability_verification import collect_injection_capability_verification, display_injection_capability_verification
-from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions
+from auditing.session_manager import create_audit_session, save_audit_session, list_audit_sessions, load_audit_session
+from auditing.authorization import validate_authorization
 from auditing.audit_engine import evaluate_audit_readiness, record_audit_result, load_audit_result
 from auditing.capture_reader import inspect_capture
 from wireless.frame_analyzer import analyze_wireless_capture
+from wireless.password_assessment import assess_password_strength
+from wireless.router_auditor import audit_router_config
+from wireless.credential_recovery import recover_from_export, assess_credential_environment
 
 
 def create_session_menu():
@@ -38,6 +43,8 @@ def create_session_menu():
     print("3. CONTROLLED_INJECTION_VERIFICATION")
     print("4. OFFLINE_CAPTURE_ANALYSIS")
     print("5. PASSWORD_SECURITY_AUDIT")
+    print("6. ROUTER_CONFIGURATION_AUDIT")
+    print("7. SAVED_CREDENTIAL_RECOVERY")
 
     selected = input(
         "Enter permitted test numbers separated by commas: "
@@ -49,6 +56,8 @@ def create_session_menu():
         "3": "CONTROLLED_INJECTION_VERIFICATION",
         "4": "OFFLINE_CAPTURE_ANALYSIS",
         "5": "PASSWORD_SECURITY_AUDIT",
+        "6": "ROUTER_CONFIGURATION_AUDIT",
+        "7": "SAVED_CREDENTIAL_RECOVERY",
     }
 
     try:
@@ -203,6 +212,12 @@ def view_result_menu():
     print("Recorded:", result["recorded_at"])
     print("Finding count:", result["finding_count"])
 
+    metadata = result.get("metadata", {})
+    if metadata:
+        print("\\nAssessment Metadata:")
+        for key, value in metadata.items():
+            print(f"{key.replace('_', ' ').title()}: {value}")
+
     for number, finding in enumerate(result["findings"], 1):
         print(f"\nFinding {number}")
         print("Category:", finding.get("category", "UNKNOWN"))
@@ -214,6 +229,22 @@ def view_result_menu():
 def analyze_capture_menu():
     print("\n========== OFFLINE CAPTURE ANALYSIS ==========")
     session_id = input("Enter saved authorized audit session ID: ").strip()
+
+    session_result = load_audit_session(session_id)
+    if session_result.get("status") != "LOADED":
+        print("\nAudit session unavailable:", session_result.get("status"))
+        return
+
+    authorization = validate_authorization(
+        session_result.get("session"),
+        required_test="OFFLINE_CAPTURE_ANALYSIS",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        print("\nCapture analysis not authorized:", authorization.get("status"))
+        print(authorization.get("reason", "Authorization validation failed."))
+        return
+
     file_path = input("Enter PCAP/PCAPNG file path: ").strip()
 
     capture = inspect_capture(file_path)
@@ -251,6 +282,50 @@ def analyze_capture_menu():
             "security_warnings": warnings
         })
 
+    # Save passive EAPOL-Key observations without storing sensitive key material.
+    handshake = analysis.get("handshake_analysis", {})
+
+    findings.append({
+        "category": "EAPOL_CAPTURE_SUMMARY",
+        "observation": "Passive EAPOL-Key frame analysis",
+        "severity": "INFO",
+        "status": handshake.get("status", "NOT_AVAILABLE"),
+        "total_eapol_key_frames": handshake.get(
+            "total_eapol_key_frames", 0
+        ),
+        "unassociated_frames": handshake.get(
+            "unassociated_frames", 0
+        ),
+        "unclassified_frames": handshake.get(
+            "unclassified_frames", 0
+        ),
+        "raw_payload_stored": False,
+        "sensitive_key_material_stored": False,
+    })
+
+    for network in handshake.get("networks", []):
+        findings.append({
+            "category": "EAPOL_HANDSHAKE_OBSERVATION",
+            "observation": "Passive EAPOL-Key message-type observations",
+            "severity": "INFO",
+            "bssid": network.get("bssid"),
+            "message_counts": network.get("message_counts", {}),
+            "message_types_observed": network.get(
+                "message_types_observed", []
+            ),
+            "message_types_missing": network.get(
+                "message_types_missing", []
+            ),
+            "assessment": network.get(
+                "assessment", "NOT_ASSESSED"
+            ),
+            "all_four_message_types_observed": network.get(
+                "all_four_message_types_observed", False
+            ),
+            "raw_payload_stored": False,
+            "sensitive_key_material_stored": False,
+        })
+
     result = record_audit_result(
         session_id,
         "OFFLINE_CAPTURE_ANALYSIS",
@@ -266,8 +341,234 @@ def analyze_capture_menu():
     print("Packets:", capture["packet_count"])
     print("Wireless frames:", capture["wireless_frame_count"])
     print("Networks:", analysis.get("network_count", 0))
+
+    print("\n========== EAPOL HANDSHAKE ANALYSIS ==========")
+    print("EAPOL-Key status:", handshake.get("status", "NOT_AVAILABLE"))
+    print(
+        "EAPOL-Key frames:",
+        handshake.get("total_eapol_key_frames", 0)
+    )
+    print("Unassociated frames:", handshake.get("unassociated_frames", 0))
+    print("Unclassified frames:", handshake.get("unclassified_frames", 0))
+
+    for network in handshake.get("networks", []):
+        print("\nBSSID:", network.get("bssid", "UNKNOWN"))
+        counts = network.get("message_counts", {})
+
+        for message in ("M1", "M2", "M3", "M4"):
+            print(
+                message + ":",
+                counts.get(message, 0),
+                "frame(s)"
+            )
+
+        print(
+            "Observed:",
+            ", ".join(network.get("message_types_observed", [])) or "None"
+        )
+        print(
+            "Missing:",
+            ", ".join(network.get("message_types_missing", [])) or "None"
+        )
+        print("Assessment:", network.get("assessment", "NOT_ASSESSED"))
+
+    print("Raw EAPOL payload: NOT DISPLAYED")
+    print("Sensitive key material: REDACTED")
     print("Saved result ID:", result["result_id"])
     print("Note: These are offline capture observations, not live network findings.")
+
+
+def router_configuration_audit_menu():
+    print("\n========== ROUTER CONFIGURATION AUDIT ==========")
+
+    session_id = input("Enter authorized audit session ID: ").strip()
+    session_result = load_audit_session(session_id)
+
+    if session_result.get("status") != "LOADED":
+        print("Audit session unavailable:", session_result.get("status"))
+        return
+
+    authorization = validate_authorization(
+        session_result.get("session"),
+        required_test="ROUTER_CONFIGURATION_AUDIT",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        print("Router audit not authorized:", authorization.get("status"))
+        print(authorization.get("reason", "Authorization validation failed."))
+        return
+
+    file_path = input("Router configuration export path: ").strip()
+    assessment = audit_router_config(file_path)
+
+    if assessment.get("status") != "ANALYZED":
+        print("Router configuration assessment failed:", assessment.get("status"))
+        return
+
+    result = record_audit_result(
+        session_id,
+        "ROUTER_CONFIGURATION_AUDIT",
+        assessment["findings"],
+        metadata={
+            "settings_inspected": assessment["settings_inspected"],
+            "finding_count": assessment["finding_count"],
+            "secrets_disclosed": assessment["secrets_disclosed"],
+        },
+    )
+
+    if result.get("status") != "SAVED":
+        print("Unable to save router audit:", result.get("status"))
+        return
+
+    print("\nRouter configuration audit completed.")
+    print("Settings inspected:", ", ".join(assessment["settings_inspected"]) or "None")
+    print("Findings:", assessment["finding_count"])
+    print("Secrets disclosed:", assessment["secrets_disclosed"])
+    print("Saved result ID:", result["result_id"])
+
+    for finding in assessment["findings"]:
+        print("\n", finding["severity"], "-", finding["category"])
+        print(finding["observation"])
+        print("Recommendation:", finding["recommendation"])
+
+
+def password_assessment_menu():
+    print("\n========== PASSWORD SECURITY ASSESSMENT ==========")
+
+    session_id = input("Enter saved authorized audit session ID: ").strip()
+    session_result = load_audit_session(session_id)
+
+    if session_result.get("status") != "LOADED":
+        print("\nAudit session unavailable:", session_result.get("status"))
+        return
+
+    authorization = validate_authorization(
+        session_result.get("session"),
+        required_test="PASSWORD_SECURITY_AUDIT",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        print("\nPassword assessment not authorized:", authorization.get("status"))
+        print(authorization.get("reason", "Authorization validation failed."))
+        return
+
+    password = getpass.getpass("Enter password for local assessment (hidden): ")
+    assessment = assess_password_strength(password)
+    del password
+
+    if assessment.get("status") != "ASSESSED":
+        print("\nPassword assessment failed:", assessment.get("status"))
+        return
+
+    severity = {
+        "WEAK": "HIGH",
+        "MODERATE": "MEDIUM",
+        "STRONG": "INFO",
+    }.get(assessment["rating"], "INFO")
+
+    finding = {
+        "category": "PASSWORD_SECURITY_ASSESSMENT",
+        "observation": "Local password strength assessment completed.",
+        "severity": severity,
+        "rating": assessment["rating"],
+        "score": assessment["score"],
+        "length": assessment["length"],
+        "findings": assessment["findings"],
+        "recommendations": assessment["recommendations"],
+        "password_disclosed": False,
+    }
+
+    result = record_audit_result(
+        session_id,
+        "PASSWORD_SECURITY_AUDIT",
+        [finding],
+    )
+
+    if result.get("status") != "SAVED":
+        print("\nUnable to save assessment:", result.get("status"))
+        return
+
+    print("\nPassword assessment completed.")
+    print("Rating:", assessment["rating"])
+    print("Score:", assessment["score"], "/ 100")
+    print("Findings:", len(assessment["findings"]))
+    print("Saved result ID:", result["result_id"])
+    print("Password stored: No")
+
+
+
+
+def saved_credential_recovery_menu():
+    print("\n========== SAVED CREDENTIAL RECOVERY ==========")
+
+    session_id = input("Enter authorized audit session ID: ").strip()
+    session_result = load_audit_session(session_id)
+
+    if session_result.get("status") != "LOADED":
+        print("Audit session unavailable:", session_result.get("status"))
+        return
+
+    authorization = validate_authorization(
+        session_result.get("session"),
+        required_test="SAVED_CREDENTIAL_RECOVERY",
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        print("Credential recovery not authorized:", authorization.get("status"))
+        print(authorization.get("reason", "Authorization validation failed."))
+        return
+
+    environment = assess_credential_environment()
+    print("Credential-store environment:", environment["status"])
+    print(environment["reason"])
+
+    file_path = input("Path to your Wi-Fi configuration export: ").strip()
+    assessment = recover_from_export(file_path)
+
+    if assessment.get("status") != "RECOVERED":
+        print("Recovery result:", assessment.get("status"))
+        return
+
+    # Only non-secret metadata is persisted.
+    findings = [{
+        "category": "SAVED_CREDENTIAL_RECOVERY",
+        "observation": (
+            "Credentials were found in a user-provided configuration export."
+        ),
+        "severity": "INFO",
+        "network_count": assessment["network_count"],
+        "source": "USER_PROVIDED_EXPORT",
+        "plaintext_credentials_stored": False,
+    }]
+
+    result = record_audit_result(
+        session_id,
+        "SAVED_CREDENTIAL_RECOVERY",
+        findings,
+    )
+
+    if result.get("status") != "SAVED":
+        print("Unable to save audit result:", result.get("status"))
+        return
+
+    print("\nNetworks found:", assessment["network_count"])
+    print("Saved audit result:", result["result_id"])
+    print("Plaintext credentials stored in audit: No")
+
+    reveal = input("Reveal recovered credentials on screen? Type YES: ").strip()
+
+    if reveal == "YES":
+        for item in assessment["credentials"]:
+            print("\nNetwork:", item["ssid"])
+            if item["credential_available"]:
+                print("Credential:", item["credential"])
+            else:
+                print("Credential: Not present in export.")
+
+    # Drop references to recovered secrets after the workflow.
+    for item in assessment["credentials"]:
+        item["credential"] = None
+    del assessment
 
 
 def injection_readiness_menu():
@@ -313,7 +614,10 @@ def show_audit_menu():
         print("5. View Saved Audit Result")
         print("6. Analyze Offline Wireless Capture")
         print("7. Injection Readiness Assessment")
-        print("8. Return to Main Menu")
+        print("8. Password Security Assessment")
+        print("9. Router Configuration Audit")
+        print("10. Saved Credential Recovery")
+        print("11. Return to Main Menu")
         choice = input("\nSelect an option: ").strip()
         if choice == "1":
             create_session_menu()
@@ -330,6 +634,12 @@ def show_audit_menu():
         elif choice == "7":
             injection_readiness_menu()
         elif choice == "8":
+            password_assessment_menu()
+        elif choice == "9":
+            router_configuration_audit_menu()
+        elif choice == "10":
+            saved_credential_recovery_menu()
+        elif choice == "11":
             break
         else:
             print("\nInvalid option. Please try again.")

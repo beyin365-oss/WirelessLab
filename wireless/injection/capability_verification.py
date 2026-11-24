@@ -184,7 +184,9 @@ def collect_injection_capability_verification():
     return {
         "status": "ASSESSED",
         "platform": platform.system(),
+        "architecture": report.get("architecture", "UNKNOWN"),
         "kernel": platform.release(),
+        "environment": report.get("environment", {}),
         "adapter_discovery": interfaces,
         "usb_discovery": usb_report,
         "chipset_identification": chipset_results,
@@ -208,7 +210,15 @@ def display_injection_capability_verification(report):
     print("UNIFIED INJECTION CAPABILITY ASSESSMENT")
     print("================================")
     print("Platform:", report.get("platform"))
+    print("Architecture:", report.get("architecture", "UNKNOWN"))
     print("System Release:", report.get("kernel"))
+
+    environment = report.get("environment", {})
+    print("\\n[ENVIRONMENT PREFLIGHT]")
+    print("Status:", environment.get("status", "NOT_TESTED"))
+
+    for name, probe in environment.get("probes", {}).items():
+        print(name + ":", probe.get("assessment", "NOT_TESTED"))
 
     print("\n[ADAPTER DISCOVERY]")
     print("Status:", report["adapter_discovery"].get("status"))

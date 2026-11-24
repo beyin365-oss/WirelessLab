@@ -14,24 +14,125 @@ def check_utility(command):
 
 
 def run_readonly_command(command, timeout=10):
+    label = " ".join(str(part) for part in command)
     try:
         result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout
+            command, capture_output=True, text=True, timeout=timeout
         )
-
+        stderr = (result.stderr or "").strip().lower()
+        denied = any(marker in stderr for marker in (
+            "permission denied", "operation not permitted",
+            "access denied", "cannot bind netlink socket",
+            "failed to connect to generic netlink", "not permitted",
+        ))
         return {
             "status": "AVAILABLE" if result.returncode == 0 else "RESTRICTED",
-            "output": result.stdout.strip()
+            "output": (result.stdout or "").strip(),
+            "stderr": (result.stderr or "").strip(),
+            "returncode": result.returncode,
+            "command": label,
+            "failure_class": (
+                "OS_PERMISSION_RESTRICTED" if denied
+                else "COMMAND_FAILED" if result.returncode else None
+            ),
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "status": "TIMEOUT", "output": "", "stderr": "",
+            "returncode": None, "command": label,
+            "failure_class": "TIMEOUT",
+        }
+    except FileNotFoundError:
+        return {
+            "status": "UNAVAILABLE", "output": "", "stderr": "",
+            "returncode": None, "command": label,
+            "failure_class": "UTILITY_NOT_FOUND",
+        }
+    except PermissionError as exc:
+        return {
+            "status": "RESTRICTED", "output": "", "stderr": str(exc),
+            "returncode": None, "command": label,
+            "failure_class": "OS_PERMISSION_RESTRICTED",
+        }
+    except OSError as exc:
+        denied = getattr(exc, "errno", None) in (1, 13)
+        return {
+            "status": "RESTRICTED" if denied else "UNAVAILABLE",
+            "output": "", "stderr": str(exc), "returncode": None,
+            "command": label,
+            "failure_class": "OS_PERMISSION_RESTRICTED" if denied else "OS_ERROR",
         }
 
-    except subprocess.TimeoutExpired:
-        return {"status": "TIMEOUT", "output": ""}
+def assess_environment_preflight():
+    commands = {
+        "wireless_interfaces": ("iw", ["iw", "dev"]),
+        "wireless_phy": ("iw", ["iw", "list"]),
+        "network_interfaces": ("ip", ["ip", "-br", "link"]),
+        "usb_devices": ("lsusb", ["lsusb"]),
+    }
+    probes = {}
 
-    except OSError:
-        return {"status": "UNAVAILABLE", "output": ""}
+    for name, (utility, command) in commands.items():
+        utility_path = check_utility(utility)
+        if utility_path == "NOT_INSTALLED":
+            probes[name] = {
+                "assessment": "UNAVAILABLE",
+                "reason": f"{utility} is not installed.",
+                "output": "", "stderr": "",
+            }
+            continue
+
+        result = run_readonly_command(command)
+        status = result["status"]
+        failure = result.get("failure_class")
+
+        if status == "RESTRICTED" and failure == "OS_PERMISSION_RESTRICTED":
+            assessment = "ENVIRONMENT_RESTRICTED"
+            reason = "Operating-system permissions blocked this diagnostic."
+        elif status == "AVAILABLE":
+            assessment = "AVAILABLE"
+            reason = "Read-only diagnostic completed."
+        elif status == "TIMEOUT":
+            assessment = "NOT_TESTED"
+            reason = "Diagnostic timed out."
+        elif status == "UNAVAILABLE":
+            assessment = "UNAVAILABLE"
+            reason = "Utility or operating-system resource unavailable."
+        else:
+            assessment = "NOT_TESTED"
+            reason = "Diagnostic failed without proving permission restriction."
+
+        probes[name] = {
+            "assessment": assessment,
+            "reason": reason,
+            "output": result.get("output", ""),
+            "stderr": result.get("stderr", ""),
+            "failure_class": failure,
+        }
+
+    values = [item["assessment"] for item in probes.values()]
+    if "ENVIRONMENT_RESTRICTED" in values:
+        overall = "ENVIRONMENT_RESTRICTED"
+    elif all(probes[k]["assessment"] == "AVAILABLE" for k in (
+        "wireless_interfaces", "wireless_phy", "network_interfaces"
+    )):
+        overall = "AVAILABLE"
+    elif all(value == "UNAVAILABLE" for value in values):
+        overall = "UNAVAILABLE"
+    else:
+        overall = "NOT_TESTED"
+
+    return {
+        "status": overall,
+        "platform": platform.system(),
+        "platform_release": platform.release(),
+        "architecture": platform.machine(),
+        "probes": probes,
+        "hardware_compatibility": "NOT_VERIFIED",
+        "monitor_mode_transition": "NOT_TESTED",
+        "packet_injection": "NOT_TESTED",
+    }
+
 
 
 def assess_monitor_mode():
@@ -139,6 +240,7 @@ def build_capability_evidence(
 def collect_capability_assessment():
     interfaces = collect_interfaces()
     driver_info = collect_driver_information()
+    environment = assess_environment_preflight()
     monitor_mode = assess_monitor_mode()
     packet_injection = assess_packet_injection()
     kernel_compatibility = assess_kernel_compatibility()
@@ -152,7 +254,9 @@ def collect_capability_assessment():
 
     return {
         "platform": platform.system(),
+        "architecture": platform.machine(),
         "interfaces": interfaces,
+        "environment": environment,
         "driver_information": driver_info,
         "monitor_mode": monitor_mode,
         "packet_injection": packet_injection,
@@ -165,47 +269,53 @@ def collect_capability_assessment():
         }
     }
 
-
 def display_capability_assessment(report):
-    print("\n========== WIRELESSLAB ==========")
+    print("\\n========== WIRELESSLAB ==========")
     print("   WIRELESS CAPABILITY ASSESSMENT")
     print("=================================")
+    print("Platform:", report.get("platform"))
+    print("Architecture:", report.get("architecture", "UNKNOWN"))
 
-    print(f"\nPlatform: {report['platform']}")
+    environment = report.get("environment", {})
+    print("\\n[ENVIRONMENT PREFLIGHT]")
+    print("Status:", environment.get("status", "NOT_TESTED"))
+    print("Kernel:", environment.get("platform_release", "UNKNOWN"))
+
+    for name, probe in environment.get("probes", {}).items():
+        print(name + ":", probe.get("assessment", "NOT_TESTED"))
+        print("Reason:", probe.get("reason", "Unavailable"))
 
     driver_info = report.get("driver_information", {})
-    print("\n[DRIVER INFORMATION]")
-    print(f"Status: {driver_info.get('status', 'UNKNOWN')}")
+    print("\\n[DRIVER INFORMATION]")
+    print("Status:", driver_info.get("status", "UNKNOWN"))
 
     for driver in driver_info.get("drivers", []):
-        print(f"Interface: {driver.get('interface', 'UNKNOWN')}")
-        print(f"Driver: {driver.get('driver', 'UNKNOWN')}")
-        print(f"Linked: {driver.get('driver_linked', False)}")
+        print("Interface:", driver.get("interface", "UNKNOWN"))
+        print("Driver:", driver.get("driver", "UNKNOWN"))
+        print("Linked:", driver.get("driver_linked", False))
 
-    print("\n[MONITOR MODE]")
-    print(f"Status: {report['monitor_mode']['status']}")
-    print(f"Reason: {report['monitor_mode']['reason']}")
+    print("\\n[MONITOR MODE]")
+    print("Status:", report["monitor_mode"]["status"])
+    print("Reason:", report["monitor_mode"]["reason"])
 
-    print("\n[PACKET INJECTION]")
-    print(f"Status: {report['packet_injection']['status']}")
-    print(f"Reason: {report['packet_injection']['reason']}")
+    print("\\n[PACKET INJECTION]")
+    print("Status:", report["packet_injection"]["status"])
+    print("Reason:", report["packet_injection"]["reason"])
 
     kernel = report["kernel_compatibility"]
-    print("\n[KERNEL COMPATIBILITY]")
-    print(f"Kernel: {kernel['kernel_release']}")
-    print(f"Version: {kernel['parsed_version']}")
-    print(f"Status: {kernel['status']}")
+    print("\\n[KERNEL COMPATIBILITY]")
+    print("Kernel:", kernel["kernel_release"])
+    print("Version:", kernel["parsed_version"])
+    print("Status:", kernel["status"])
 
-    print("\n[HARDWARE EVIDENCE]")
+    print("\\n[HARDWARE EVIDENCE]")
     for item in report.get("evidence", []):
-        print(f"\nCapability: {item['capability']}")
-        print(f"Status: {item['status']}")
-        print(f"Source: {item['source']}")
-        print(f"Confidence: {item['confidence']}")
-        print(f"Details: {item['details']}")
+        print("\\nCapability:", item["capability"])
+        print("Status:", item["status"])
+        print("Source:", item["source"])
+        print("Confidence:", item["confidence"])
+        print("Details:", item["details"])
 
-    print("\n[UTILITIES]")
+    print("\\n[UTILITIES]")
     for name, path in report["utilities"].items():
-        print(f"{name}: {path}")
-
-    print("\n=================================")
+        print(name + ":", path)

@@ -64,14 +64,22 @@ class CapabilityEvidenceTests(unittest.TestCase):
     @patch("wireless.capability_assessment.assess_monitor_mode")
     @patch("wireless.capability_assessment.assess_packet_injection")
     @patch("wireless.capability_assessment.assess_kernel_compatibility")
+    @patch("wireless.capability_assessment.assess_environment_preflight")
     def test_central_report_contains_kernel_assessment(
         self,
+        mock_environment,
         mock_kernel,
         mock_injection,
         mock_monitor,
         mock_driver,
         mock_interfaces
     ):
+        mock_environment.return_value = {
+            "status": "ENVIRONMENT_RESTRICTED",
+            "platform_release": "test-kernel",
+            "probes": {},
+            "hardware_compatibility": "NOT_VERIFIED",
+        }
         mock_interfaces.return_value = {}
         mock_driver.return_value = {"drivers": []}
         mock_monitor.return_value = {

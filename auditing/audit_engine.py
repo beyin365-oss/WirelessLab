@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from datetime import datetime, timezone
 from auditing.session_manager import load_audit_session
+from auditing.authorization import validate_authorization
 from wireless.capability_assessment import collect_capability_assessment
 
 
@@ -58,14 +59,13 @@ def evaluate_audit_readiness(session_id):
     }
 
 
-def record_audit_result(session_id, assessment_type, findings):
+def record_audit_result(session_id, assessment_type, findings, metadata=None):
     session_result = load_audit_session(session_id)
 
     if session_result["status"] != "LOADED":
         return {"status": "SESSION_UNAVAILABLE"}
+
     session = session_result["session"]
-    if session.get("authorization_confirmed") is not True:
-        return {"status": "AUTHORIZATION_REQUIRED"}
 
     if not isinstance(assessment_type, str) or not assessment_type.strip():
         return {"status": "INVALID_ASSESSMENT_TYPE"}
@@ -76,14 +76,45 @@ def record_audit_result(session_id, assessment_type, findings):
     if not all(isinstance(item, dict) for item in findings):
         return {"status": "INVALID_FINDING_ENTRY"}
 
+    if metadata is not None and not isinstance(metadata, dict):
+        return {"status": "INVALID_METADATA"}
+
+    required_tests = {
+        "PASSIVE_ASSESSMENT": "PASSIVE_DIAGNOSTICS",
+        "INJECTION_READINESS": "CONTROLLED_INJECTION_VERIFICATION",
+        "OFFLINE_CAPTURE_ANALYSIS": "OFFLINE_CAPTURE_ANALYSIS",
+        "PASSWORD_SECURITY_AUDIT": "PASSWORD_SECURITY_AUDIT",
+        "ROUTER_CONFIGURATION_AUDIT": "ROUTER_CONFIGURATION_AUDIT",
+        "SAVED_CREDENTIAL_RECOVERY": "SAVED_CREDENTIAL_RECOVERY",
+    }
+
+    normalized_type = assessment_type.strip()
+    if normalized_type not in required_tests:
+        return {"status": "UNSUPPORTED_ASSESSMENT_TYPE"}
+
+    required_test = required_tests[normalized_type]
+
+    authorization = validate_authorization(
+        session,
+        required_test=required_test,
+    )
+
+    if authorization.get("status") != "AUTHORIZED":
+        return {
+            "status": "AUTHORIZATION_REQUIRED",
+            "authorization_status": authorization.get("status"),
+            "reason": authorization.get("reason"),
+        }
+
     result_id = str(__import__("uuid").uuid4())
 
     result_data = {
         "result_id": result_id,
         "session_id": session_id,
-        "assessment_type": assessment_type.strip(),
+        "assessment_type": normalized_type,
         "findings": findings,
         "finding_count": len(findings),
+        "metadata": metadata if metadata is not None else {},
         "recorded_at": datetime.now(timezone.utc).isoformat()
     }
 
