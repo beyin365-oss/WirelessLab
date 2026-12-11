@@ -144,3 +144,13 @@ Wireless capture analysis and Stage 5 auditing workflows have software-level imp
 Physical hardware verification remains pending testing with compatible Linux wireless hardware.
 
 WirelessLab is actively evolving toward a unified authorized wireless diagnostics and security auditing toolkit.
+
+Copyright and Usage
+
+Copyright © 2026 beyin365-oss. All rights reserved.
+
+WirelessLab is proprietary software. Its source code is publicly available for review and evaluation purposes only.
+
+No permission is granted to copy, modify, distribute, reproduce, sublicense, or commercially use any part of this project without prior written permission from the copyright holder.
+
+Recruiters and reviewers are welcome to inspect the project for evaluation purposes. Suggestions and feedback are welcome, but do not grant permission to use or redistribute the source code.
